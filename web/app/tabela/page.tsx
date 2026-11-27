@@ -6,9 +6,10 @@ import { useDb, api, allProcedures, isReadOnly, DEFAULT_RECALL_MONTHS } from "@/
 import { MedicationsManager } from "@/components/documents-extra";
 import { HOF_SPECIALTY_ID, MEDICATIONS_DISCLAIMER, PRESET_MEDICATIONS, SPECIALTIES } from "@/lib/catalog";
 import { HOF_SUGGESTED_PRICES } from "@/lib/hof";
-import { money, parseMoney } from "@/lib/format";
+import { HOF_ENABLED } from "@/lib/flags";
+import { money, parseMoney, plural } from "@/lib/format";
 import { Badge, Button, Card, Field, Input, Kpi, Modal, PageSkeleton, Segmented, Select, Toggle, cx } from "@/components/ui";
-import { useAction } from "@/components/toast";
+import { useAction, useToast } from "@/components/toast";
 import type { Db } from "@/lib/types";
 
 export default function Page() {
@@ -24,8 +25,9 @@ export default function Page() {
   const [manageMeds, setManageMeds] = useState(false);
   if (!db) return <PageSkeleton />;
 
-  const procs = allProcedures(db);
-  const active = SPECIALTIES.filter((s) => db.profile.activeSpecialtyIds.includes(s.id));
+  const specs = HOF_ENABLED ? SPECIALTIES : SPECIALTIES.filter((s) => s.id !== HOF_SPECIALTY_ID);
+  const procs = allProcedures(db).filter((p) => HOF_ENABLED || p.specialtyId !== HOF_SPECIALTY_ID);
+  const active = specs.filter((s) => db.profile.activeSpecialtyIds.includes(s.id));
   const n = q.trim().toLowerCase();
   const shown = procs.filter((p) => (n ? p.name.toLowerCase().includes(n) && db.profile.activeSpecialtyIds.includes(p.specialtyId) : p.specialtyId === spec));
   const groups = shown.reduce<Record<string, typeof shown>>((acc, p) => { (acc[p.group] ??= []).push(p); return acc; }, {});
@@ -58,7 +60,7 @@ export default function Page() {
         <MedsTab db={db} onManage={() => setManageMeds(true)} />
       ) : tab === "specialties" ? (
         <Card className="divide-y divide-border p-0">
-          {SPECIALTIES.map((s) => (
+          {specs.map((s) => (
             <div key={s.id} className="px-5 py-3">
               <Toggle checked={db.profile.activeSpecialtyIds.includes(s.id)} label={s.name} hint={`${procs.filter((p) => p.specialtyId === s.id).length} procedimentos`}
                 onChange={(v) => api.account.updateProfile({ activeSpecialtyIds: v ? [...db.profile.activeSpecialtyIds, s.id] : db.profile.activeSpecialtyIds.filter((x) => x !== s.id) })} />
@@ -120,14 +122,14 @@ export default function Page() {
           </div>
         </>
       )}
-      {newProc && <NewProcedure onClose={() => setNewProc(false)} defaultSpec={spec} />}
+      {newProc && <NewProcedure specs={specs} onClose={() => setNewProc(false)} defaultSpec={spec} />}
       {manageMeds && <MedicationsManager db={db} readOnly={isReadOnly(db)} onClose={() => setManageMeds(false)} />}
       {adjust && <AdjustPrices count={priced} onClose={() => setAdjust(false)} />}
     </div>
   );
 }
 
-function NewProcedure({ onClose, defaultSpec }: { onClose: () => void; defaultSpec: string }) {
+function NewProcedure({ onClose, defaultSpec, specs }: { onClose: () => void; defaultSpec: string; specs: typeof SPECIALTIES }) {
   const run = useAction();
   const [name, setName] = useState("");
   const [spec, setSpec] = useState(defaultSpec);
@@ -141,7 +143,7 @@ function NewProcedure({ onClose, defaultSpec }: { onClose: () => void; defaultSp
       }}>Criar</Button></>}>
       <div className="space-y-4">
         <Field label="Nome">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-        <Field label="Especialidade">{(id) => <Select id={id} value={spec} onChange={(e) => setSpec(e.target.value)}>{SPECIALTIES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}</Field>
+        <Field label="Especialidade">{(id) => <Select id={id} value={spec} onChange={(e) => setSpec(e.target.value)}>{specs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}</Field>
         <Field label="Preço padrão (opcional)">{(id) => <Input id={id} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0,00" />}</Field>
       </div>
     </Modal>
@@ -150,11 +152,15 @@ function NewProcedure({ onClose, defaultSpec }: { onClose: () => void; defaultSp
 
 function AdjustPrices({ count, onClose }: { count: number; onClose: () => void }) {
   const run = useAction();
+  const toast = useToast();
   const [pct, setPct] = useState("10");
   const n = Number(pct.replace(",", "."));
   return (
     <Modal open onClose={onClose} title="Reajustar preços" subtitle={`Aplica a mesma porcentagem aos ${count} procedimentos com preço.`}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button disabled={!Number.isFinite(n) || n === 0 || n < -90} onClick={async () => { await run(() => api.catalog.adjustAllPrices(n), "Preços reajustados."); onClose(); }}>Aplicar {Number.isFinite(n) ? `${n > 0 ? "+" : ""}${n}%` : ""}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button disabled={!Number.isFinite(n) || n === 0 || n < -90} onClick={async () => {
+          const done = await run(() => api.catalog.adjustAllPrices(n));
+          if (done !== undefined) { toast(`${plural(done, "preço reajustado", "preços reajustados")}.`); onClose(); }
+        }}>Aplicar {Number.isFinite(n) ? `${n > 0 ? "+" : ""}${n}%` : ""}</Button></>}>
       <Field label="Porcentagem" hint="Use número negativo para reduzir.">{(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} />}</Field>
     </Modal>
   );

@@ -24,7 +24,8 @@ import { normName } from "./convenios-presets";
 import { buildSeed } from "./seed";
 import { MAX_DEMO_FILE_BYTES, checkFile, readAsDataUrl } from "./files";
 import { REMOTE, supabaseBrowser } from "./supabase/client";
-import { loadRemote, makeRemoteApi, type RemoteState } from "./remote";
+import { adjustablePriceIds, checkTreatmentInput, loadRemote, makeRemoteApi, type RemoteState, type TreatmentLogInput, type TreatmentLogResult } from "./remote";
+export { budgetItemsFor, loggedForAppointment } from "./remote";
 
 const KEY = "consultorio-db-v1";
 const VERSION = 13;
@@ -387,11 +388,14 @@ const localApi = {
   },
 
   treatments: {
-    async log(input: Omit<Treatment, "id" | "createdAt"> & { nextAppointmentDate?: string }) {
-      const { nextAppointmentDate, ...t } = input;
+    async log(input: TreatmentLogInput): Promise<TreatmentLogResult> {
+      const { nextAppointmentDate, paymentMethod, ...t } = input;
+      const id = uid();
       commit((db) => {
         guard(db);
-        db.treatments.push({ ...t, id: uid(), createdAt: new Date().toISOString() });
+        checkTreatmentInput(db, input);
+        db.treatments.push({ ...t, id, createdAt: new Date().toISOString() });
+        if (paymentMethod && t.paymentStatus === "received") db.cashReceipts.push({ id: uid(), sourceType: "treatment", sourceId: id, method: paymentMethod });
         touchVisit(db, t.patientId, t.performedAt);
         delete db.recall[t.patientId];
         event(db, t.patientId, "treatment_done", `${t.procedureName} realizado`);
@@ -401,6 +405,7 @@ const localApi = {
           event(db, t.patientId, "appointment_scheduled", "Retorno agendado");
         }
       });
+      return { id, methodSaved: true };
     },
     async update(id: string, patch: Partial<Treatment>) {
       commit((db) => {
@@ -1165,10 +1170,14 @@ const localApi = {
     },
     async adjustAllPrices(percent: number) {
       if (!Number.isFinite(percent) || percent <= -100 || percent > 1000) throw new Error("Percentual inválido: informe um valor maior que -100% e até 1000%.");
+      let n = 0;
       commit((db) => {
         guard(db);
-        for (const k of Object.keys(db.prices)) db.prices[k] = Math.round(db.prices[k] * (1 + percent / 100));
+        const ids = adjustablePriceIds(db);
+        for (const k of ids) db.prices[k] = Math.round(db.prices[k] * (1 + percent / 100));
+        n = ids.length;
       });
+      return n;
     },
   },
 

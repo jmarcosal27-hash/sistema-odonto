@@ -6,6 +6,7 @@ import { PHASES } from "@/lib/catalog";
 import { dateBR, money, addDays } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { FaceStage } from "@/components/hof-faceogram";
+import { HOF_ENABLED } from "@/lib/flags";
 import { hofRegionLabel, productText } from "@/lib/hof";
 
 // Documento de orçamento para imprimir / salvar como PDF pelo navegador.
@@ -21,7 +22,8 @@ export default function PrintBudget({ params }: { params: Promise<{ id: string }
   if (!b || !plan) return <p className="p-8">Orçamento não encontrado.</p>;
   const color = db.profile.pdfColor ?? "var(--brand)";
   const installments = db.installments.filter((n) => n.budgetId === b.id).sort((x, y) => x.number - y.number);
-  const hofItems = plan.items.filter((i) => i.hof);
+  // Itens de HOF seguem na tabela de valores (o total os inclui); só o faceograma e a seção de HOF ficam ocultos.
+  const hofItems = HOF_ENABLED ? plan.items.filter((i) => i.hof) : [];
   const validUntil = addDays(b.presentedAt.slice(0, 10), plan.validityDays);
 
   return (

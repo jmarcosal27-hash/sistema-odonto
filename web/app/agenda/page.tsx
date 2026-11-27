@@ -9,6 +9,7 @@ import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, match
 import { Button, Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { AgendaTabs } from "@/components/agenda-tabs";
 import { AppointmentForm } from "@/components/appointment-form";
+import { AppointmentCheckout } from "@/components/appointment-checkout";
 import { StatusCheck, StatusPopover, proColor, proTint } from "@/components/agenda-status";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
 import { BlockDetail, BlockDialog } from "@/components/block-dialog";
@@ -32,6 +33,7 @@ export default function Page() {
   const [hideWeekend, setHideWeekend] = useState(false);
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [form, setForm] = useState<{ preset?: Partial<Appointment>; editing?: Appointment } | null>(null);
+  const [checkout, setCheckout] = useState<Appointment | null>(null);
   const [blockForm, setBlockForm] = useState<{ date: string; time?: string; professionalId?: string } | null>(null);
   const [blockView, setBlockView] = useState<TimeBlock | null>(null);
   const [managing, setManaging] = useState(false);
@@ -144,7 +146,7 @@ export default function Page() {
           {height >= 44 && <span className="block truncate text-xs leading-4 text-ink-muted">{what} · <span className="font-semibold text-ink">{a.time}</span></span>}
           {col.mode === "all" && pro && height >= 56 && <span className="block truncate text-[11px] leading-4 text-ink-muted"><span aria-hidden className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: proColor(pro.color) }} />{pro.name}</span>}
         </button>
-        {!personal && <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} className="absolute right-1 top-1 z-10" />}
+        {!personal && <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} className="absolute right-1 top-1 z-10" />}
       </div>
     );
   };
@@ -322,6 +324,7 @@ export default function Page() {
           )}
         </Card>
       </div>
+      {checkout && <AppointmentCheckout appointment={checkout} onClose={() => setCheckout(null)} />}
       {form && <AppointmentForm open onClose={() => setForm(null)} preset={form.preset} editing={form.editing} />}
       {blockForm && <BlockDialog db={db} preset={blockForm} onClose={() => setBlockForm(null)} />}
       {blockView && <BlockDetail block={blockView} professionalName={proOf(blockView.professionalId)?.name} onClose={() => setBlockView(null)} />}

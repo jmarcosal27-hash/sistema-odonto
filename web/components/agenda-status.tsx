@@ -67,10 +67,13 @@ export function StatusDot({ status, className }: { status: AppointmentStatus; cl
 const MENU_W = 220, ITEM_H = 44;
 
 /** Ações do menu: próxima etapa em destaque, reabrir (se já encerrado), depois Faltou e Cancelar. */
-function statusActions(status: AppointmentStatus) {
+function statusActions(status: AppointmentStatus, canCheckout?: boolean) {
   const next = STATUS_NEXT[status];
-  const list: { to: AppointmentStatus; label: string; main?: boolean }[] = [];
-  if (next) list.push({ to: next, label: NEXT_ACTION[status]!, main: true });
+  const list: { to: AppointmentStatus; label: string; main?: boolean; checkout?: boolean }[] = [];
+  // Em atendimento, "Fechar e receber" substitui "Concluir" (ambos levam a "done"); evita duas ações iguais.
+  const checkoutReplacesNext = canCheckout && status === "in_service";
+  if (next && !checkoutReplacesNext) list.push({ to: next, label: NEXT_ACTION[status]!, main: true });
+  if (canCheckout && (status === "in_service" || status === "done")) list.push({ to: "done", label: "Fechar e receber", main: status === "in_service", checkout: true });
   if (status === "done" || status === "no_show" || status === "cancelled") list.push({ to: "confirmed", label: "Reabrir como confirmado", main: true });
   if (status !== "no_show" && status !== "done") list.push({ to: "no_show", label: "Faltou" });
   if (status !== "cancelled") list.push({ to: "cancelled", label: "Cancelar" });
@@ -78,14 +81,14 @@ function statusActions(status: AppointmentStatus) {
 }
 
 /** Controle discreto no canto do cartão: mostra o check da situação atual e abre um menu curto com a próxima ação. */
-export function StatusPopover({ status, who, onPick, disabled, className }: {
-  status: AppointmentStatus; who: string; onPick: (s: AppointmentStatus) => void; disabled?: boolean; className?: string;
+export function StatusPopover({ status, who, onPick, onCheckout, disabled, className }: {
+  status: AppointmentStatus; who: string; onPick: (s: AppointmentStatus) => void; /** Presente só com paciente e procedimentos: mostra "Fechar e receber". */ onCheckout?: () => void; disabled?: boolean; className?: string;
 }) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const open = pos !== null;
-  const actions = statusActions(status);
+  const actions = statusActions(status, !!onCheckout);
 
   const close = (refocus = true) => { setPos(null); if (refocus) trigger.current?.focus(); };
   const show = () => {
@@ -134,9 +137,9 @@ export function StatusPopover({ status, who, onPick, disabled, className }: {
         <div role="menu" aria-label={`Situação de ${who}: ${STATUS_LABEL[status]}`} style={{ position: "fixed", top: pos.top, left: pos.left, width: MENU_W }}
           className="z-[70] rounded-md border border-border-strong bg-surface-200 p-1 shadow-md">
           {actions.map((x, i) => (
-            <button key={x.to} ref={(el) => { items.current[i] = el; }} type="button" role="menuitem"
+            <button key={x.checkout ? "checkout" : x.to} ref={(el) => { items.current[i] = el; }} type="button" role="menuitem"
               onKeyDown={(e) => move(e, i)}
-              onClick={() => { close(); onPick(x.to); }}
+              onClick={() => { close(); if (x.checkout) onCheckout?.(); else onPick(x.to); }}
               style={{ height: ITEM_H }}
               className={cx("flex w-full items-center gap-2 rounded-sm px-3 text-left text-sm hover:bg-surface-300", x.main ? "bg-brand-soft font-semibold text-ink" : x.to === "cancelled" ? "text-danger" : "text-ink")}>
               <StatusCheck status={x.to} className="size-4" />{x.label}

@@ -21,10 +21,11 @@ import { MAX_COMMENT } from "./types";
 import { supabaseBrowser } from "./supabase/client";
 import { dateBR, todayISO } from "./format";
 import { cleanTeeth, ODONTOGRAM_NOTE_PREFIX, odontogramNoteBody } from "./odontogram";
-import { hasUnanswered } from "./catalog";
+import { BASE_PROCEDURES, HOF_SPECIALTY_ID, hasUnanswered } from "./catalog";
+import { HOF_ENABLED } from "./flags";
 import { normalizeJob, normalizeLab, type JobInput } from "./prosthesis";
 import { checkHofItem } from "./hof";
-import { checkMovement, checkRule, sameRuleKey } from "./cash";
+import { baseProcedureName, checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
 import type { BillingBatch, BillingItem, Insurer, InsurerPrice, OdontogramTeeth } from "./types";
@@ -37,9 +38,47 @@ export type RemoteState = { status: "loading" } | { status: "no-clinic"; email: 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined ? undefined : String(v));
 
+/** Dados de um atendimento avulso: origem no agendamento e forma de pagamento (só vale com paymentStatus "received"). */
+export type TreatmentLogInput = Omit<Treatment, "id" | "createdAt"> & { nextAppointmentDate?: string; paymentMethod?: PaymentMethod };
+export type TreatmentLogResult = { id: string; methodSaved: boolean };
+
+const METHODS: readonly string[] = ["pix", "credit", "debit", "cash", "transfer", "boleto", "other"];
+
+/** Valida data, origem e forma de pagamento (igual na demonstração e na nuvem). */
+export function checkTreatmentInput(db: Db, t: TreatmentLogInput) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.performedAt) || Number.isNaN(Date.parse(t.performedAt))) throw new Error("Data do atendimento inválida.");
+  if (t.paymentMethod !== undefined && !METHODS.includes(t.paymentMethod)) throw new Error("Forma de pagamento inválida.");
+  if (t.appointmentId !== undefined || t.appointmentProcIndex !== undefined) {
+    if (!t.appointmentId || !Number.isInteger(t.appointmentProcIndex) || t.appointmentProcIndex! < 0) throw new Error("Origem do atendimento inválida.");
+    if (loggedForAppointment(db, t.appointmentId, t.appointmentProcIndex!)) throw new Error("Esse procedimento já foi lançado para este agendamento.");
+  }
+}
+
+/** Atendimento já lançado para este agendamento e posição do procedimento (nuvem sem a coluna: sempre undefined). */
+export const loggedForAppointment = (db: Db, appointmentId: string, procIndex: number): Treatment | undefined =>
+  db.treatments.find((t) => t.appointmentId === appointmentId && t.appointmentProcIndex === procIndex);
+
+/**
+ * Para cada procedimento, os itens de orçamento autorizado do paciente ainda não executados que correspondem a ele
+ * (mesmo procedureId ou mesmo nome sem sufixo de dente/quantidade). Alinhado por índice com `procs`.
+ * Esses itens já têm o valor cobrado nas parcelas: lançar avulso soma em dobro.
+ */
+export function budgetItemsFor(db: Db, patientId: string, procs: { name: string; procedureId?: string }[]): Treatment[][] {
+  const open = db.treatments.filter((t) => t.patientId === patientId && t.paymentStatus === "budget" && t.clinicalStatus === "in_progress"
+    && db.budgets.some((b) => b.id === t.budgetId && b.status === "authorized"));
+  return procs.map((p) => open.filter((t) => (p.procedureId && t.procedureId === p.procedureId) || baseProcedureName(t.procedureName) === baseProcedureName(p.name)));
+}
+
+/** Ids a reajustar: tudo que tem preço, menos HOF enquanto a harmonização estiver desligada. */
+export function adjustablePriceIds(db: Db): string[] {
+  const hof = HOF_ENABLED ? new Set<string>() : new Set([...BASE_PROCEDURES, ...db.customProcedures].filter((p) => p.specialtyId === HOF_SPECIALTY_ID).map((p) => p.id));
+  return Object.keys(db.prices).filter((id) => !hof.has(id));
+}
+
 function friendly(e: { message?: string; code?: string } | null): Error {
   const m = e?.message ?? "Algo deu errado.";
   if (e?.code === "42501" || /row-level security|permission/i.test(m)) return new Error("Sem permissão para isso — ou o acesso da clínica venceu (modo só leitura).");
+  if (e?.code === "23505" && /treatments_appointment_proc_uq/.test(m)) return new Error("Esse procedimento já foi lançado para este agendamento.");
   if (e?.code === "23505") return new Error(/cpf/i.test(m) ? "Já existe um paciente com esse CPF." : "Esse registro já existe.");
   if (e?.code === "23514") return new Error("Algum valor está fora do permitido. Confira os campos.");
   return new Error(m);
@@ -188,6 +227,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser()): Promis
       id: r.id as string, patientId: r.patient_id as string, budgetId: s(r.budget_id), planItemId: s(r.plan_item_id), procedureId: s(r.procedure_id),
       procedureName: r.procedure_name as string, performedAt: r.performed_at as string, priceCents: r.price_cents as number,
       paymentStatus: r.payment_status as Treatment["paymentStatus"], clinicalStatus: r.clinical_status as Treatment["clinicalStatus"], createdAt: r.created_at as string,
+      appointmentId: s(r.appointment_id), appointmentProcIndex: r.appointment_proc_index == null ? undefined : Number(r.appointment_proc_index),
     })),
     expenses: (expenses as Row[]).map((r): Expense => ({
       id: r.id as string, category: r.category as string, description: s(r.description), amountCents: r.amount_cents as number,
@@ -414,20 +454,40 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
     },
 
     treatments: {
-      log: (input: Omit<Treatment, "id" | "createdAt"> & { nextAppointmentDate?: string }) => run(async () => {
-        const { sb, session } = ctx();
-        const { nextAppointmentDate, ...t } = input;
-        await q(sb.from("treatments").insert({
+      log: (input: TreatmentLogInput) => run(async (): Promise<TreatmentLogResult> => {
+        const { sb, session, db } = ctx();
+        const { nextAppointmentDate, paymentMethod, ...t } = input;
+        checkTreatmentInput(db, input);
+        const row: Row = {
           clinic_id: session.clinicId, patient_id: t.patientId, dentist_id: session.userId, procedure_id: t.procedureId ?? null,
           procedure_name: t.procedureName, performed_at: t.performedAt, price_cents: t.priceCents, payment_status: t.paymentStatus, clinical_status: t.clinicalStatus,
-        }));
-        await touchVisit(t.patientId, t.performedAt);
-        await ev(t.patientId, "treatment_done", `${t.procedureName} realizado`);
-        if (t.paymentStatus === "received") await ev(t.patientId, "payment_received", "Pagamento registrado");
-        if (nextAppointmentDate) {
-          await q(sb.from("appointments").insert({ clinic_id: session.clinicId, patient_id: t.patientId, dentist_id: session.userId, kind: "return", date: nextAppointmentDate, duration_minutes: 30 }));
-          await ev(t.patientId, "appointment_scheduled", "Retorno agendado");
+        };
+        const insert = (r: Row) => sb.from("treatments").insert(r).select("id").single();
+        let res = await insert(t.appointmentId ? { ...row, appointment_id: t.appointmentId, appointment_proc_index: t.appointmentProcIndex } : row);
+        // Migration 20261127000001 ainda não aplicada: grava sem a origem (a UI segue com a checagem por paciente/dia/nome).
+        if (res.error && t.appointmentId && (res.error.code === "PGRST204" || res.error.code === "42703")) res = await insert(row);
+        if (res.error) throw friendly(res.error);
+        const id = (res.data as Row).id as string;
+        let methodSaved = true;
+        if (paymentMethod && t.paymentStatus === "received") {
+          // Mesmo lugar do fluxo de recebimento (cash.setReceipt): o caixa lê a forma em cash_receipts. Falha aqui não desfaz o atendimento.
+          const { error } = await sb.from("cash_receipts").insert({ clinic_id: session.clinicId, source_type: "treatment", source_id: id, method: paymentMethod });
+          methodSaved = !error;
         }
+        // O atendimento já está gravado: falha nos passos abaixo não pode propagar, senão run() pula o refresh()
+        // e o cache local fica sem o atendimento (permitindo lançar de novo). Nada aqui lança, então run() sempre atualiza.
+        try { await touchVisit(t.patientId, t.performedAt); } catch { /* secundário */ }
+        try {
+          await ev(t.patientId, "treatment_done", `${t.procedureName} realizado`);
+          if (t.paymentStatus === "received") await ev(t.patientId, "payment_received", "Pagamento registrado");
+        } catch { /* secundário */ }
+        if (nextAppointmentDate) {
+          try {
+            await q(sb.from("appointments").insert({ clinic_id: session.clinicId, patient_id: t.patientId, dentist_id: session.userId, kind: "return", date: nextAppointmentDate, duration_minutes: 30 }));
+            await ev(t.patientId, "appointment_scheduled", "Retorno agendado");
+          } catch { /* retorno não agendado não desfaz o atendimento */ }
+        }
+        return { id, methodSaved };
       }),
       update: (id: string, patch: Partial<Treatment>) => run(async () => {
         const { sb, db } = ctx();
@@ -978,8 +1038,9 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
       adjustAllPrices: (percent: number) => run(async () => {
         if (!Number.isFinite(percent) || percent <= -100 || percent > 1000) throw new Error("Percentual inválido: informe um valor maior que -100% e até 1000%.");
         const { sb, session, db } = ctx();
-        const rows = Object.entries(db.prices).map(([id, cents]) => ({ clinic_id: session.clinicId, procedure_id: id, price_cents: Math.round(cents * (1 + percent / 100)), recall_months: db.recallMonths[id] ?? null }));
+        const rows = adjustablePriceIds(db).map((id) => ({ clinic_id: session.clinicId, procedure_id: id, price_cents: Math.round(db.prices[id] * (1 + percent / 100)), recall_months: db.recallMonths[id] ?? null }));
         if (rows.length) await q(sb.from("procedure_settings").upsert(rows));
+        return rows.length;
       }),
     },
 

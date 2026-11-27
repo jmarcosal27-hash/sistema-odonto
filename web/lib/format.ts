@@ -6,7 +6,10 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 export const money = (cents: number) => brl.format(cents / 100);
 
 export function parseMoney(input: string): number | undefined {
-  const clean = input.replace(/[^\d,.-]/g, "").replace(/\./g, "").replace(",", ".");
+  const raw = input.replace(/[^\d,.-]/g, "");
+  // Sem vírgula, um único ponto seguido de 1 ou 2 dígitos é decimal ("10.5" = 10,50); "1.050" segue sendo milhar.
+  const dotDecimal = !raw.includes(",") && /^-?\d*\.\d{1,2}$/.test(raw);
+  const clean = dotDecimal ? raw : raw.replace(/\./g, "").replace(",", ".");
   if (!clean) return undefined;
   const n = Number(clean);
   return Number.isFinite(n) ? Math.round(n * 100) : undefined;

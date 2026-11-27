@@ -127,6 +127,9 @@ export interface Treatment {
   paymentStatus: "pending" | "received" | "budget";
   clinicalStatus: "in_progress" | "done";
   createdAt: string;
+  /** Origem: agendamento e posição do procedimento nele. Dedupe do fechamento da agenda; atendimentos antigos não têm. */
+  appointmentId?: string;
+  appointmentProcIndex?: number;
 }
 
 export interface Installment {

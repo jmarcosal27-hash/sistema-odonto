@@ -14,6 +14,7 @@ import { ToothDialog } from "@/components/tooth-dialog";
 import { HofFaceogram } from "@/components/hof-faceogram";
 import { HofDialog } from "@/components/hof-dialog";
 import { hofRegionLabel, productText } from "@/lib/hof";
+import { HOF_ENABLED } from "@/lib/flags";
 import { PatientPicker } from "@/components/patient-picker";
 import { PatientForm } from "@/components/patient-form";
 import { useAction } from "@/components/toast";
@@ -135,14 +136,14 @@ function PlanEditor() {
           <span className="text-xs font-medium text-ink-muted">Dentição</span>
           <Segmented label="Dentição" value={hofTab ? "hof" : kind}
             onChange={(v) => { if (v === "hof") { setHofTab(true); return; } setHofTab(false); setKind(v); setRegion("all"); }}
-            options={[{ value: "adult", label: "Permanentes" }, { value: "child", label: "Decíduos" }, { value: "hof", label: "HOF" }]} />
+            options={[{ value: "adult", label: "Permanentes" }, { value: "child", label: "Decíduos" }, ...(HOF_ENABLED ? [{ value: "hof" as const, label: "HOF" }] : [])]} />
         </div>
         <PatientPicker patients={activePatients(db)} value={patientId} onChange={pickPatient} onCreate={(name) => setNewPatient(name)} invalid={tried && !patientId} />
         {patient && <p className="text-xs text-ink-muted md:pb-3">{age(patient.birthDate) !== undefined ? `${age(patient.birthDate)} anos · ` : ""}{patient.phone ?? "sem telefone"}</p>}
       </Card>
       {tried && !patientId && <p role="alert" className="text-sm text-danger">Escolha ou cadastre o paciente antes de gerar o orçamento.</p>}
 
-      {hofTab ? (
+      {HOF_ENABLED && hofTab ? (
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -271,7 +272,7 @@ function PlanEditor() {
         onConditions={(c) => tooth && setMarks((m) => ({ ...m, [tooth]: c }))}
         onAdd={(item) => { setItems((xs) => [...xs, item]); setDialog(false); void saveMarks(); }}
       />
-      {hofDialog && (
+      {HOF_ENABLED && hofDialog && (
         <HofDialog db={db} open onClose={() => setHofDialog(false)} face={hofFace} regions={hofRegions} marks={hofShapes}
           onAdd={(item) => { setItems((xs) => [...xs, item]); setHofRegions([]); setHofShapes([]); setHofDialog(false); }} />
       )}
