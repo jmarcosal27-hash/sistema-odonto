@@ -171,7 +171,7 @@ function Finance() {
       </>}
 
       {tab === "expenses" && <>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Kpi label="Total do mês" value={money(s.spent)} />
           <Kpi tone="success" label="Pago" value={money(s.paidOut)} />
           <Kpi tone="warning" label="A pagar" value={money(s.toPay)} />

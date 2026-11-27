@@ -36,7 +36,7 @@ export default function Page() {
   return (
     <div className="space-y-4">
       <AgendaTabs />
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Kpi tone="warning" label="Para confirmar" value={pending.length} sub="próximos 7 dias" />
         <Kpi tone="success" label="Já confirmados" value={confirmed} sub="próximos 7 dias" />
         <Kpi label="Sem WhatsApp" value={noPhone} sub="falta celular na ficha" />
