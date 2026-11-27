@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Lock, Minus, Plus, Receipt, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, Minus, Plus, Receipt, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
 import { api, useDb, useRemoteState } from "@/lib/store";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO, plural } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
@@ -32,6 +32,7 @@ export default function Page() {
   const [view, setView] = useState<"day" | "week">("day");
   const [zoom, setZoom] = useState<"30" | "60">("30");
   const [colW, setColW] = useState(200);
+  const [side, setSide] = useState(true); // painel de calendário e configurações (só em telas largas)
   const [colorBy, setColorBy] = useState<"pro" | "status">("pro");
   const [hideWeekend, setHideWeekend] = useState(false);
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
@@ -133,7 +134,7 @@ export default function Page() {
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Dia por profissional: coluna larga o bastante para nome e sobrenome; no celular a grade rola na horizontal.
   const minCol = view === "week" ? Math.round(colW * 0.6) : colW;
-  const gridCols = `56px repeat(${columns.length}, minmax(${minCol}px,1fr))`;
+  const gridCols = `56px repeat(${columns.length}, ${minCol}px)`;
   const setStatus = (a: Appointment, s: Appointment["status"]) => void run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
   
   const apptCard = (a: Appointment & { lane: number; lanes: number }, col: Col) => {
@@ -242,8 +243,8 @@ export default function Page() {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <AgendaTabs />
       </div>
-      <div className="grid gap-4 xl:grid-cols-[232px_1fr]">
-        <div className="space-y-4 xl:max-h-[calc(100dvh-15.5rem)] xl:overflow-y-auto xl:pr-1">
+      <div className={cx("grid gap-4", side && "xl:grid-cols-[232px_1fr]")}>
+        <div className={cx("space-y-4 xl:max-h-[calc(100dvh-15.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
           <Card className="hidden p-3 xl:block">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-semibold first-letter:uppercase">{fromISODate(month + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2>
@@ -278,6 +279,7 @@ export default function Page() {
         <Card className="min-w-0 p-0 overflow-hidden">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border p-3">
             <div className="flex items-center gap-1">
+              <button type="button" aria-label={side ? "Ocultar calendário e configurações" : "Mostrar calendário e configurações"} aria-expanded={side} title={side ? "Ocultar painel" : "Mostrar painel"} onClick={() => setSide((v) => !v)} className="hidden size-10 place-items-center rounded-md hover:bg-surface-300 xl:grid">{side ? <ChevronsLeft aria-hidden className="size-4" /> : <ChevronsRight aria-hidden className="size-4" />}</button>
               <button type="button" aria-label="Anterior" onClick={() => setDay(addDays(day, view === "day" ? -1 : -7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
               <button type="button" onClick={() => setDay(todayISO())} title="Atalho: T" aria-keyshortcuts="T" className="rounded-md border border-border-strong h-10 px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
               <button type="button" aria-label="Próximo" onClick={() => setDay(addDays(day, view === "day" ? 1 : 7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
