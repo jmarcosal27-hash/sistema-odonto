@@ -51,7 +51,7 @@ export function emptyDb(): Db {
       { kind: "confirmation", body: "Olá, {nome}! Passando para confirmar seu horário em {data} às {hora}. Pode responder com SIM para confirmar? 😊" },
       { kind: "recall", body: "Oi, {nome}! Já está na hora da sua revisão. Quer que eu reserve um horário para você nesta semana?" },
     ],
-    profile: { workMode: "solo", theme: "system", activeSpecialtyIds: DEFAULT_ACTIVE_SPECIALTIES, onboardingDone: false },
+    profile: { workMode: "solo", theme: "light", activeSpecialtyIds: DEFAULT_ACTIVE_SPECIALTIES, onboardingDone: false },
     access: { plan: "Anual", startsAt: now.toISOString(), expiresAt: expires.toISOString(), email: "voce@exemplo.com" },
   };
 }

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   LayoutGrid, Stethoscope, FileText, ClipboardCheck, Users, CalendarDays, BarChart3, Tags,
-  Settings, CircleHelp, Search, Sun, Moon, Monitor, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard,
+  Settings, CircleHelp, Search, Sun, Moon, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard,
 } from "lucide-react";
 import { cx, hasOpenModal, lockBodyScroll } from "./ui";
 import { ToastProvider } from "./toast";
@@ -117,8 +117,8 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "system") root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", theme);
+    // Branco é o tema principal: "system" não segue mais o sistema operacional, só o escuro escolhido por quem quer.
+    root.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
   }, [theme]);
 
   if (path.endsWith("/imprimir") || path.startsWith("/entrar") || path.startsWith("/auth") || path === "/privacidade" || path === "/termos") return <ToastProvider>{children}</ToastProvider>;
@@ -127,8 +127,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const todayLong = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const patientId = path.match(/^\/pacientes\/([^/]+)$/)?.[1];
   const title = (mounted && patientId && db?.patients.find((p) => p.id === patientId)?.fullName) || (TITLES.find(([p]) => path.startsWith(p))?.[1] ?? "SmillicOS");
-  const nextTheme = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
-  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
+  const nextTheme = theme === "dark" ? "light" : "dark";
+  const ThemeIcon = theme === "dark" ? Moon : Sun;
 
   // `ctx` prefixa os ids: o menu é renderizado no aside e no drawer, e id duplicado quebra aria-controls.
   const renderNav = () => (
@@ -182,7 +182,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Search aria-hidden className="size-4" /><span className="flex-1 text-left">Buscar paciente…</span><kbd className="rounded-sm border border-border bg-surface-300 px-1.5 text-[11px] font-medium">Ctrl K</kbd>
             </button>
             <button type="button" aria-label="Buscar" onClick={() => setSearch(true)} className="md:hidden grid size-11 place-items-center rounded-md transition-colors duration-150 hover:bg-surface-300"><Search aria-hidden className="size-5" /></button>
-            <IconBtn className="hidden sm:grid" label={`Tema: ${theme === "system" ? "do sistema" : theme === "light" ? "claro" : "escuro"}. Trocar`}
+            <IconBtn className="hidden sm:grid" label={`Tema: ${theme === "dark" ? "escuro" : "claro"}. Trocar`}
               onClick={() => db && api.account.updateProfile({ theme: nextTheme })}><ThemeIcon className="size-5" /></IconBtn>
             <IconBtn label="Ajuda" onClick={() => setHelp(true)}><CircleHelp className="size-5" /></IconBtn>
             </div>

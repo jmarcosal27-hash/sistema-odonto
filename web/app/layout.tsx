@@ -34,13 +34,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f6f4fa" }, { media: "(prefers-color-scheme: dark)", color: "#15121c" }],
+  themeColor: "#ffffff",
   width: "device-width", initialScale: 1,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html lang="pt-BR" data-theme="light" suppressHydrationWarning>
       <body className={`${publicSans.variable} font-sans antialiased`}>
         <Shell>{children}</Shell>
       </body>

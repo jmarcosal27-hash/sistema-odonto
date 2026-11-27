@@ -87,7 +87,7 @@ export default function Page() {
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Aparência</h2>
-        <Segmented label="Tema" value={db.profile.theme} onChange={(v) => api.account.updateProfile({ theme: v })} options={[{ value: "system", label: "Do sistema" }, { value: "light", label: "Claro" }, { value: "dark", label: "Escuro" }]} />
+        <Segmented label="Tema" value={db.profile.theme === "dark" ? "dark" : "light"} onChange={(v) => api.account.updateProfile({ theme: v })} options={[{ value: "light", label: "Claro" }, { value: "dark", label: "Escuro" }]} />
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
