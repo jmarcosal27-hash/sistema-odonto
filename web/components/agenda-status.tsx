@@ -130,7 +130,7 @@ export function StatusPopover({ status, who, onPick, onCheckout, disabled, class
         title={`${STATUS_LABEL[status]}${NEXT_ACTION[status] ? ` · próxima: ${NEXT_ACTION[status]}` : ""}`}
         onClick={(e) => { e.stopPropagation(); if (open) close(false); else show(); }}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); show(); } }}
-        className={cx(TOUCH, "grid size-6 place-items-center rounded-[6px] border border-border-strong bg-surface-200 hover:bg-surface-100 hover:ring-2 hover:ring-brand disabled:opacity-50", open && "ring-2 ring-brand", className)}>
+        className={cx(TOUCH, "grid size-6 place-items-center rounded hover:bg-black/5 disabled:opacity-50", open && "bg-black/5", className)}>
         <StatusCheck status={status} className="size-3.5" />
       </button>
       {open && createPortal(

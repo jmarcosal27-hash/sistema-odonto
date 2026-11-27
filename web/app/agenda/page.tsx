@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Lock, Minus, Plus, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, Minus, Plus, Receipt, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
 import { api, useDb, useRemoteState } from "@/lib/store";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO, plural } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
@@ -141,16 +141,26 @@ export default function Page() {
     return (
       <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${(a.lane / a.lanes) * 100}% + 2px)`, width: `calc(${100 / a.lanes}% - 4px)` }}>
         <button type="button" onClick={() => setForm({ editing: a })} aria-label={aria} title={aria}
-          style={personal || colorBy === "status" ? undefined : { background: proTint(pro?.color), borderColor: `color-mix(in srgb, ${proColor(pro?.color)} 40%, transparent)` }}
-          className={cx("absolute inset-0 overflow-hidden rounded-sm border py-1 pl-2 pr-8 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
-            personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && STATUS_CARD[a.status], a.status === "to_confirm" && "border-dashed", a.status === "in_service" && "ring-2 ring-brand", a.forced && "outline outline-2 outline-warning")}>
+          style={personal || colorBy === "status" ? undefined : { background: proTint(pro?.color), borderLeftColor: proColor(pro?.color) }}
+          className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 pr-12 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
+            personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && cx(STATUS_CARD[a.status], "border-0 border-l-[3px]"), a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
           <span className={cx("block truncate text-xs leading-4", a.status === "no_show" && "text-ink-muted line-through")}>
             {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}<span className="font-bold">{a.time}</span> {shortName}
           </span>
           {height >= 40 && <span className="block truncate text-[11px] leading-4 text-ink-muted">{what}</span>}
           {col.mode === "all" && pro && height >= 56 && <span className="block truncate text-[11px] leading-4 text-ink-muted"><span aria-hidden className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: proColor(pro.color) }} />{pro.name}</span>}
         </button>
-        {!personal && <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} className="absolute! right-1 top-1 z-10" />}
+        {!personal && (
+          <div className="absolute right-1 top-0.5 z-10 flex items-center">
+            {a.patientId && a.procedures?.length && (a.status === "in_service" || a.status === "done") ? (
+              <button type="button" onClick={() => setCheckout(a)} aria-label={`Comanda de ${who}`} title="Comanda"
+                className="relative grid size-6 place-items-center rounded text-ink-muted hover:bg-black/5 hover:text-ink after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2">
+                <Receipt aria-hidden className="size-3.5" strokeWidth={1.75} />
+              </button>
+            ) : null}
+            <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} />
+          </div>
+        )}
       </div>
     );
   };
@@ -222,7 +232,6 @@ export default function Page() {
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h1 className="text-xl font-semibold tracking-[-0.015em]">Atendimentos</h1>
         <AgendaTabs />
       </div>
       <div className="grid gap-4 xl:grid-cols-[232px_1fr]">
@@ -307,7 +316,7 @@ export default function Page() {
                   })}
                 </div>
 
-                <div ref={scroller} className="relative max-h-[max(28rem,calc(100dvh-17rem))] overflow-y-auto">
+                <div ref={scroller} className="relative max-h-[max(28rem,calc(100dvh-14rem))] overflow-y-auto">
                   <div className="grid" style={{ gridTemplateColumns: gridCols, height: (END - START) * hourPx }}>
                     <div className="sticky left-0 z-40 bg-surface-200">
                       {hours.map((h) => <span key={h} className={cx("absolute right-2 text-[10px] text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}

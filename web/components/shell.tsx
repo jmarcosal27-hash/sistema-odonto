@@ -204,7 +204,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
 
-          <main id="conteudo" key={path} className={`so-enter flex-1 px-4 lg:px-8 pb-28 lg:pb-12 pt-5 lg:pt-7 w-full mx-auto ${wide ? "max-w-none" : "max-w-6xl"}`}>{children}</main>
+          <main id="conteudo" key={path} className={`so-enter flex-1 w-full mx-auto ${wide ? "max-w-none px-3 lg:px-4 pb-24 lg:pb-4 pt-3 lg:pt-4" : "max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12 pt-5 lg:pt-7"}`}>{children}</main>
         </div>
       </div>
       <nav aria-label="Atalhos" className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-200/90 shadow-[0_-8px_24px_-12px_rgba(31,27,46,0.14)] backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
