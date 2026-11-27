@@ -142,8 +142,8 @@ export default function Page() {
       <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${(a.lane / a.lanes) * 100}% + 2px)`, width: `calc(${100 / a.lanes}% - 4px)` }}>
         <button type="button" onClick={() => setForm({ editing: a })} aria-label={aria} title={aria}
           style={personal || colorBy === "status" ? undefined : { background: proTint(pro?.color), borderLeftColor: proColor(pro?.color) }}
-          className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 pr-12 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
-            personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && cx(STATUS_CARD[a.status], "border-0 border-l-[3px]"), a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
+          className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 pr-14 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
+            personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && STATUS_CARD[a.status], a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
           <span className={cx("block truncate text-xs leading-4", a.status === "no_show" && "text-ink-muted line-through")}>
             {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}<span className="font-bold">{a.time}</span> {shortName}
           </span>
@@ -154,7 +154,7 @@ export default function Page() {
           <div className="absolute right-1 top-0.5 z-10 flex items-center">
             {a.patientId && a.procedures?.length && (a.status === "in_service" || a.status === "done") ? (
               <button type="button" onClick={() => setCheckout(a)} aria-label={`Comanda de ${who}`} title="Comanda"
-                className="relative grid size-6 place-items-center rounded text-ink-muted hover:bg-black/5 hover:text-ink after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2">
+                className="relative grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2">
                 <Receipt aria-hidden className="size-3.5" strokeWidth={1.75} />
               </button>
             ) : null}

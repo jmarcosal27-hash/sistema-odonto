@@ -40,13 +40,13 @@ export function StatusCheck({ status, className }: { status: AppointmentStatus; 
 
 /** Estilo do cartão na grade. Cancelado não aparece na grade (a busca ainda o encontra). */
 export const STATUS_CARD: Record<AppointmentStatus, string> = {
-  to_confirm: "bg-surface-200 border border-dashed border-brand",
-  confirmed: "bg-brand-soft border border-brand/35",
-  waiting: "bg-warning-soft border border-warning/40",
-  in_service: "bg-surface-200 border border-brand ring-1 ring-brand",
-  done: "bg-success-soft border border-success/35",
-  no_show: "bg-danger-soft border border-danger/35",
-  cancelled: "bg-surface-300 border border-ink-muted/40",
+  to_confirm: "bg-surface-200 border-dashed border-brand",
+  confirmed: "bg-brand-soft border-brand/35",
+  waiting: "bg-warning-soft border-warning/40",
+  in_service: "bg-surface-200 border-brand ring-1 ring-brand",
+  done: "bg-success-soft border-success/35",
+  no_show: "bg-danger-soft border-danger/35",
+  cancelled: "bg-surface-300 border-ink-muted/40",
 };
 
 /** Bolinha do status (legenda, menu e cartão). */
@@ -130,7 +130,7 @@ export function StatusPopover({ status, who, onPick, onCheckout, disabled, class
         title={`${STATUS_LABEL[status]}${NEXT_ACTION[status] ? ` · próxima: ${NEXT_ACTION[status]}` : ""}`}
         onClick={(e) => { e.stopPropagation(); if (open) close(false); else show(); }}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); show(); } }}
-        className={cx(TOUCH, "grid size-6 place-items-center rounded hover:bg-black/5 disabled:opacity-50", open && "bg-black/5", className)}>
+        className={cx(TOUCH, "grid size-6 place-items-center rounded hover:bg-ink/10 disabled:opacity-50", open && "bg-ink/10", className)}>
         <StatusCheck status={status} className="size-3.5" />
       </button>
       {open && createPortal(
