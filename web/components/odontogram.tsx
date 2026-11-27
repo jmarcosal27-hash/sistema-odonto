@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import type { ToothCondition } from "@/lib/types";
 import { CONDITION_META, conditionAbbr, conditionMeta, toggleCondition } from "@/lib/teeth";
@@ -37,14 +37,17 @@ export function Odontogram({ upper, lower, marks, planned, onConditions, onSelec
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto">
-        <div className="mx-auto w-max space-y-3 rounded-xl bg-surface-300 px-2 py-3 text-ink ring-1 ring-border">
+        <div className="mx-auto w-max space-y-2 px-2 py-3 text-ink">
           <div className="flex justify-between text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
             <span>Direita do paciente</span><span>Esquerda do paciente</span>
           </div>
           {rows.map((row, ri) => (
-            <div key={ri} role="group" aria-label={row === upper ? "Arcada superior" : "Arcada inferior"} className="flex gap-0.5 sm:gap-1">
+            <Fragment key={ri}>
+            {ri > 0 && <div role="separator" className="border-t border-dashed border-border-strong" />}
+            <div role="group" aria-label={row === upper ? "Arcada superior" : "Arcada inferior"} className="flex gap-0.5 sm:gap-1">
               {row.map((n, i) => {
                 const c = marks[n] ?? [];
+                const tooth = <ToothSvg n={n} conditions={c} className="h-auto w-full overflow-visible" />;
                 const names = c.map((x) => conditionMeta(x)?.label).join(", ");
                 return (
                   <button
@@ -53,18 +56,20 @@ export function Odontogram({ upper, lower, marks, planned, onConditions, onSelec
                     aria-pressed={current === n}
                     onClick={() => setActive(n)}
                     onKeyDown={(e) => { if (e.key.startsWith("Arrow")) { e.preventDefault(); move(n, e.key); } }}
-                    className={cx("flex min-h-11 w-11 flex-col items-center justify-start rounded-md px-0.5 py-1 transition hover:bg-surface-100 focus-visible:outline-2 focus-visible:outline-brand",
+                    className={cx("flex min-h-11 w-11 shrink-0 flex-col sm:w-12 lg:w-14 items-center justify-start rounded-md px-0.5 py-1 transition hover:bg-surface-100 focus-visible:outline-2 focus-visible:outline-brand",
                       current === n && "bg-brand-soft ring-2 ring-brand",
                       i === row.length / 2 && "ml-2 sm:ml-3")}
                   >
-                    <ToothSvg n={n} conditions={c} className="h-auto w-full overflow-visible" />
-                    <span className="mt-1 text-[11px] font-medium leading-none tabular-nums text-ink">{n}</span>
+                    {ri === 0 && tooth}
+                    <span className={cx("text-[11px] leading-none tabular-nums text-ink-muted", ri === 0 ? "mt-1" : "mb-1")}>{n}</span>
+                    {ri > 0 && tooth}
                     <span className="mt-0.5 h-3 text-[11px] leading-3 font-semibold text-ink-muted">{conditionAbbr(c)}</span>
                     <span aria-hidden className={cx("mt-0.5 h-0.5 w-5 rounded-full", planned?.has(n) ? "bg-danger" : "bg-transparent")} />
                   </button>
                 );
               })}
             </div>
+            </Fragment>
           ))}
         </div>
       </div>

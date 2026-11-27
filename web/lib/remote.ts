@@ -119,14 +119,36 @@ async function loadAll(sb: SupabaseClient, table: string, clinicId: string, orde
   }
 }
 
-export async function loadRemote(sb: SupabaseClient = supabaseBrowser()): Promise<RemoteState> {
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return { status: "error", message: "Sessão expirada. Entre de novo." };
-  const { error: claimError } = await sb.rpc("claim_invites");
-  if (claimError) return { status: "error", message: friendly(claimError).message };
-  const members = await q(sb.from("clinic_members").select("*").eq("user_id", user.id).eq("status", "active").limit(1));
-  const m = (members as Row[])[0];
-  if (!m) return { status: "no-clinic", email: user.email ?? "" };
+// Sessão e vínculo do último carregamento completo. Recarregar depois de uma escrita reaproveita isso e
+// pula 3 viagens em série (getUser, claim_invites, membro): era o atraso que se sentia ao salvar qualquer coisa.
+let known: { user: { id: string; email?: string }; member: Row } | null = null;
+
+export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = false): Promise<RemoteState> {
+  let user: { id: string; email?: string };
+  let m: Row;
+  // getSession lê o token local (sem rede): se a sessão mudou ou sumiu, cai no caminho completo.
+  if (fast && known && (await sb.auth.getSession()).data.session?.user.id !== known.user.id) known = null;
+  let cur: Row | undefined;
+  if (fast && known) {
+    const rows = await q(sb.from("clinic_members").select("*").eq("id", known.member.id).eq("status", "active").limit(1));
+    cur = (rows as Row[])[0];
+    if (!cur) known = null; // membro sumiu ou foi desativado: confirma pelo caminho completo antes de dizer "sem clínica"
+  }
+  if (fast && known && cur) {
+    user = known.user;
+    m = known.member = cur;
+  } else {
+    const { data: { user: u } } = await sb.auth.getUser();
+    if (!u) { known = null; return { status: "error", message: "Sessão expirada. Entre de novo." }; }
+    user = u;
+    const { error: claimError } = await sb.rpc("claim_invites");
+    if (claimError) return { status: "error", message: friendly(claimError).message };
+    const members = await q(sb.from("clinic_members").select("*").eq("user_id", user.id).eq("status", "active").limit(1));
+    const first = (members as Row[])[0];
+    if (!first) { known = null; return { status: "no-clinic", email: user.email ?? "" }; }
+    m = first;
+    known = { user, member: m };
+  }
   const c = m.clinic_id as string;
   const by = (t: string, order?: [string, boolean][]) => loadAll(sb, t, c, order);
 

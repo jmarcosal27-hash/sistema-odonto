@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   LayoutGrid, Stethoscope, FileText, ClipboardCheck, Users, CalendarDays, BarChart3, Tags,
-  Settings, CircleHelp, Search, Sun, Moon, Monitor, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard, ChevronDown,
+  Settings, CircleHelp, Search, Sun, Moon, Monitor, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard,
 } from "lucide-react";
 import { cx, hasOpenModal, lockBodyScroll } from "./ui";
 import { ToastProvider } from "./toast";
@@ -21,6 +21,7 @@ import { Logo, LogoIcon } from "./logo";
 // `sub` = item recuado sob o anterior. Tudo que é dinheiro fica no grupo "Financeiro".
 type NavItem = { href: string; label: string; icon: typeof LayoutGrid; sub?: boolean };
 type NavGroup = { id: string; label: string; items: NavItem[] };
+// Grupos por proximidade de uso, separados por espaço e linha fina (sem cabeçalho): rotina clínica, dinheiro, retaguarda.
 const GROUPS: NavGroup[] = [
   { id: "clinica", label: "Clínica", items: [
     { href: "/agenda", label: "Agenda", icon: CalendarDays },
@@ -29,20 +30,18 @@ const GROUPS: NavGroup[] = [
     { href: "/orcamentos", label: "Orçamentos", icon: FileText, sub: true },
     { href: "/atendimentos", label: "Atendimentos", icon: ClipboardCheck, sub: true },
   ] },
-  { id: "comercial", label: "Comercial", items: [{ href: "/vendas", label: "Vendas", icon: Handshake }] },
-  { id: "financeiro", label: "Financeiro", items: [
-    { href: "/financeiro", label: "Financeiro", icon: BarChart3 },
+  { id: "dinheiro", label: "Vendas e financeiro", items: [
+    { href: "/vendas", label: "Vendas", icon: Handshake },
     { href: "/caixa", label: "Caixa", icon: Wallet },
+    { href: "/financeiro", label: "Financeiro", icon: BarChart3 },
     { href: "/convenios", label: "Convênios", icon: IdCard },
   ] },
-  { id: "laboratorio", label: "Laboratório", items: [{ href: "/protese", label: "Controle de prótese", icon: FlaskConical }] },
-  { id: "gestao", label: "Gestão", items: [
-    { href: "/indicadores", label: "Indicadores", icon: TrendingUp },
+  { id: "retaguarda", label: "Retaguarda", items: [
+    { href: "/protese", label: "Controle de prótese", icon: FlaskConical },
     { href: "/tabela", label: "Tabela de preços", icon: Tags },
+    { href: "/indicadores", label: "Indicadores", icon: TrendingUp },
   ] },
 ];
-const GROUPS_KEY = "smillicos:nav-fechados";
-
 // Barra inferior do celular: o que a recepção e o dentista abrem o dia inteiro.
 const TABS: NavItem[] = [
   { href: "/agenda", label: "Agenda", icon: CalendarDays },
@@ -70,12 +69,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const [onboard, setOnboard] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [search, setSearch] = useState(false);
-  const [closed, setClosed] = useState<string[]>([]);
   const theme = db?.profile.theme ?? "system";
   const wide = path.startsWith("/agenda");
   const maxW = wide ? "max-w-none" : "max-w-[68rem]";
 
-  const uid = useId();
   const drawerRef = useRef<HTMLElement>(null);
   useEffect(() => { setDrawer(false); }, [path]);
   // Drawer mobile: foco entra e volta, Esc fecha (se não houver modal por cima), Tab fica preso, body sem rolagem.
@@ -101,20 +98,6 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => { document.removeEventListener("keydown", onKey); unlock(); prev?.focus(); };
   }, [drawer]);
   useEffect(() => { setMounted(true); }, []);
-  // Lembra grupos recolhidos; localStorage pode estar bloqueado (modo privado), então falha em silêncio.
-  useEffect(() => {
-    try { const v = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "[]"); if (Array.isArray(v)) setClosed(v.filter((x) => typeof x === "string")); } catch {}
-  }, []);
-  // O grupo da rota ativa sempre abre sozinho.
-  useEffect(() => {
-    const g = GROUPS.find((x) => x.items.some((i) => isActive(path, i.href)));
-    if (g) setClosed((c) => (c.includes(g.id) ? c.filter((x) => x !== g.id) : c));
-  }, [path]);
-  const toggleGroup = (id: string) => setClosed((c) => {
-    const n = c.includes(id) ? c.filter((x) => x !== id) : [...c, id];
-    try { localStorage.setItem(GROUPS_KEY, JSON.stringify(n)); } catch {}
-    return n;
-  });
   // Atalhos: Ctrl/Cmd+K abre a busca geral; "/" foca a busca da tela (ou abre a geral); "?" abre a ajuda (fora de campos de texto).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -148,30 +131,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
 
   // `ctx` prefixa os ids: o menu é renderizado no aside e no drawer, e id duplicado quebra aria-controls.
-  const renderNav = (ctx: string) => (
+  const renderNav = () => (
     <nav aria-label="Principal" className="flex flex-col h-full">
-      <div className="px-3 pt-4 pb-3"><Logo width={136} onDark /></div>
-      <div className="flex-1 overflow-y-auto px-2">
-        <div className="py-1">
-          {GROUPS.map((g) => {
-            const open = !closed.includes(g.id);
-            const hasActive = g.items.some((i) => isActive(path, i.href));
-            return (
-              <section key={g.id} className="pt-2">
-                <h2>
-                  <button type="button" aria-expanded={open} aria-controls={`${uid}-${ctx}-${g.id}`} onClick={() => toggleGroup(g.id)}
-                    className={cx("flex h-10 w-full items-center justify-between rounded-md px-3 text-[11px] font-semibold uppercase tracking-[0.08em] transition-colors duration-150 hover:bg-rail-hover hover:text-rail-ink", hasActive && !open ? "text-brand-violet" : "text-rail-muted")}>
-                    {g.label}
-                    <ChevronDown aria-hidden className={cx("size-3.5 transition-transform duration-200", !open && "-rotate-90")} />
-                  </button>
-                </h2>
-                <ul id={`${uid}-${ctx}-${g.id}`} hidden={!open} className={cx("space-y-0.5", !mounted && "invisible")}>
-                  {g.items.map((it) => <li key={it.href}><NavLink it={it} path={path} /></li>)}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
+      <div className="px-3 pt-4 pb-3"><Logo width={136} /></div>
+      <div className="flex-1 overflow-y-auto px-3">
+        {GROUPS.map((g, i) => (
+          <ul key={g.id} aria-label={g.label} className={cx("space-y-0.5 py-2", i > 0 && "border-t border-rail-line", !mounted && "invisible")}>
+            {g.items.map((it) => <li key={it.href}><NavLink it={it} path={path} /></li>)}
+          </ul>
+        ))}
       </div>
       <div className="mx-2 px-0 py-3 border-t border-rail-line space-y-0.5">
         <NavLink it={{ href: "/ajustes", label: "Ajustes", icon: Settings }} path={path} />
@@ -189,13 +157,13 @@ export function Shell({ children }: { children: ReactNode }) {
     <ToastProvider>
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-surface-200 focus:px-4 focus:py-3 focus:font-semibold focus:text-ink focus:shadow-md">Pular para o conteúdo</a>
       <div className="min-h-dvh lg:grid lg:grid-cols-[248px_1fr]">
-        <aside className="hidden lg:block sticky top-0 h-dvh border-r border-rail-line bg-rail text-rail-ink">{renderNav("aside")}</aside>
+        <aside className="hidden lg:block sticky top-0 h-dvh border-r border-rail-line bg-rail text-rail-ink">{renderNav()}</aside>
 
         {drawer && (
           <div className="so-fade lg:hidden fixed inset-0 z-40 bg-brand-ink/60 backdrop-blur-sm" onClick={() => setDrawer(false)}>
             <aside ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Menu" className="so-fade h-full w-72 max-w-[85vw] bg-rail text-rail-ink" onClick={(e) => e.stopPropagation()}>
               <button type="button" aria-label="Fechar menu" onClick={() => setDrawer(false)} className="absolute left-[min(18rem,85vw)] top-3 ml-2 grid size-11 place-items-center rounded-md bg-surface-200 shadow-sm"><X aria-hidden className="size-5" /></button>
-              {renderNav("drawer")}
+              {renderNav()}
             </aside>
           </div>
         )}
@@ -273,8 +241,8 @@ function NavLink({ it, path }: { it: NavItem; path: string }) {
   return (
     <Link href={it.href} aria-current={active ? "page" : undefined}
       className={cx("relative flex items-center gap-3 rounded-md px-3 text-sm transition-[background-color,color,box-shadow] duration-200", it.sub ? "ml-6 h-10 text-[13px] before:absolute before:-left-3 before:top-1/2 before:h-px before:w-2 before:bg-rail-line" : "h-11",
-        active ? "bg-rail-active font-semibold text-brand-ink shadow-[0_1px_2px_rgba(0,0,0,0.3),0_6px_16px_-6px_rgba(0,0,0,0.5)]" : it.sub ? "text-rail-muted hover:bg-rail-hover hover:text-rail-ink" : "text-rail-ink hover:bg-rail-hover")}>
-      {!it.sub && <Icon aria-hidden className={cx("size-[18px]", active ? "text-brand-violet" : "text-rail-muted")} />}{it.label}
+        active ? "bg-rail-active font-semibold text-rail-active-ink" : it.sub ? "text-rail-muted hover:bg-rail-hover hover:text-rail-ink" : "text-rail-ink hover:bg-rail-hover")}>
+      {!it.sub && <Icon aria-hidden className={cx("size-[18px]", active ? "text-rail-active-ink" : "text-rail-muted")} />}{it.label}
     </Link>
   );
 }

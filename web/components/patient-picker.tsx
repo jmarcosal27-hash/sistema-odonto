@@ -1,13 +1,13 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Patient } from "@/lib/types";
 import { cx } from "./ui";
 
 /** Combobox acessível: busca por nome, telefone ou CPF. Opcionalmente oferece criar novo. */
-export function PatientPicker({ patients, value, onChange, onCreate, label = "Paciente", invalid }: {
+export function PatientPicker({ patients, value, onChange, onCreate, label = "Paciente", invalid, icon }: {
   patients: Patient[]; value?: string; onChange: (id: string | undefined) => void;
-  onCreate?: (name: string) => void; label?: string; invalid?: boolean;
+  onCreate?: (name: string) => void; label?: string; invalid?: boolean; icon?: ReactNode;
 }) {
   const selected = patients.find((p) => p.id === value);
   const [q, setQ] = useState(selected?.fullName ?? "");
@@ -33,8 +33,9 @@ export function PatientPicker({ patients, value, onChange, onCreate, label = "Pa
   };
 
   return (
-    <div className="relative flex flex-col gap-1">
-      <label htmlFor={id} className={cx("text-xs font-medium", invalid ? "text-danger" : "text-ink-muted")}>{label}</label>
+    <div className="relative pt-2">
+      <label htmlFor={id} className={cx("pointer-events-none absolute left-3 top-0 z-10 bg-surface-100 px-1.5 text-xs font-medium leading-4", invalid ? "text-danger" : "text-ink-muted")}>{label}</label>
+      {icon && <span aria-hidden className="pointer-events-none absolute left-3 top-[calc(0.5rem+22px)] z-10 -translate-y-1/2 text-ink-muted [&_svg]:size-4">{icon}</span>}
       <input
         id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-activedescendant={open && total ? `${id}-opt-${hi}` : undefined} aria-invalid={invalid || undefined}
@@ -48,8 +49,8 @@ export function PatientPicker({ patients, value, onChange, onCreate, label = "Pa
           if (e.key === "Enter" && open && total) { e.preventDefault(); pick(hi); }
           if (e.key === "Escape") setOpen(false);
         }}
-        className={cx("h-11 w-full rounded-md border-[1.5px] bg-surface-100 px-4 text-base text-ink placeholder:text-ink-muted",
-          invalid ? "border-danger" : "border-border-strong")}
+        className={cx("h-11 w-full rounded-md border bg-surface-100 text-base text-ink placeholder:text-ink-muted focus-visible:border-brand",
+          icon ? "pl-10 pr-4" : "px-4", invalid ? "border-danger" : "border-border-strong")}
       />
       {open && total > 0 && (
         <ul id={`${id}-list`} role="listbox" className="absolute top-full z-20 mt-1 w-full max-h-64 overflow-auto rounded-md bg-surface-200 shadow-md border border-border py-1">

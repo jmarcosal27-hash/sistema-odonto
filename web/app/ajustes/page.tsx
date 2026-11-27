@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useDb, api } from "@/lib/store";
 import { Button, Card, Field, Input, PageSkeleton, Segmented, Select, cx } from "@/components/ui";
 import { useToast } from "@/components/toast";
+import { TeamCard } from "@/components/team-card";
 import type { Profile } from "@/lib/types";
 import { maskCpf } from "@/lib/format";
 import { logoFromFile } from "@/lib/files";
@@ -81,6 +82,8 @@ export default function Page() {
         </div>
         <div className="flex items-center justify-end gap-3">{!dirty && <span className="text-xs text-ink-muted">Nada alterado ainda</span>}<Button disabled={!dirty} onClick={async () => { try { await api.account.updateProfile(draft); setDraft({}); toast("Ajustes salvos."); } catch (e) { toast(e instanceof Error ? e.message : "Não foi possível salvar.", "error"); } }}>Salvar</Button></div>
       </Card>
+
+      <TeamCard />
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Aparência</h2>

@@ -136,7 +136,7 @@ let authSub: { unsubscribe: () => void } | null = null;
 async function refreshRemote() {
   const id = ++gen; // só a carga mais recente vale: resposta antiga não sobrescreve a nova
   let next: RemoteState;
-  try { next = await loadRemote(); } catch (e) { next = { status: "error", message: e instanceof Error ? e.message : "Falha ao carregar." }; }
+  try { next = await loadRemote(undefined, remote.status === "ready"); } catch (e) { next = { status: "error", message: e instanceof Error ? e.message : "Falha ao carregar." }; }
   if (id !== gen) return;
   remote = next;
   notify();

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { Fragment, useState } from "react";
+import { ArrowLeft, Pencil, TriangleAlert, User } from "lucide-react";
 import { api, budgetItemsFor, loggedForAppointment, PAYMENT_METHODS, useDb } from "@/lib/store";
 import { dateBR, money, parseMoney, todayISO } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/agenda";
@@ -14,6 +14,7 @@ import { useToast } from "./toast";
  * então cada procedimento vira um atendimento avulso (api.treatments.log, o mesmo fluxo de "Registrar atendimento"),
  * que entra no Caixa e no Financeiro quando marcado como recebido. Sem parcelas aqui: parcelar é pelo plano do paciente.
  * Procedimento já em orçamento autorizado fica bloqueado por padrão (o valor já está nas parcelas; lançar soma em dobro).
+ * Visual de "comanda": tabela de itens com seleção; a coluna Descontos é só informativa (não há desconto por item).
  */
 export function AppointmentCheckout({ appointment: a, onClose }: { appointment: Appointment; onClose: () => void }) {
   const db = useDb();
@@ -25,6 +26,8 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
   const [force, setForce] = useState<Set<number>>(new Set());
   const [free, setFree] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [off, setOff] = useState<Set<number>>(new Set()); // itens desmarcados na comanda
+  const [editing, setEditing] = useState<number | null>(null);
   if (!db || !a.patientId) return null;
   const patientId = a.patientId;
   const patient = db.patients.find((p) => p.id === patientId);
@@ -45,7 +48,8 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
   const inBudget = budgetItemsFor(db, patientId, procs);
   const blocked = (i: number) => !loggedOn[i] && inBudget[i].length > 0 && !force.has(i);
   const cents = prices.map((v) => parseMoney(v));
-  const todo = procs.map((_, i) => i).filter((i) => !loggedOn[i] && !blocked(i));
+  const selectable = procs.map((_, i) => i).filter((i) => !loggedOn[i] && !blocked(i));
+  const todo = selectable.filter((i) => !off.has(i));
   const invalid = todo.some((i) => cents[i] === undefined || cents[i]! < 0);
   const toLog = todo.filter((i) => (cents[i] ?? 0) > 0);
   const total = toLog.reduce((s, i) => s + cents[i]!, 0);
@@ -90,42 +94,108 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
 
   const label = closeFree ? "Fechar atendimento" : received ? `Receber ${money(total)}` : "Fechar sem receber";
 
+  const allOn = selectable.length > 0 && todo.length === selectable.length;
+  const toggleAll = () => setOff(allOn ? new Set(selectable) : new Set());
+  const toggleOne = (i: number) => setOff((s) => { const x = new Set(s); if (x.has(i)) x.delete(i); else x.add(i); return x; });
+  const cbox = "size-4 shrink-0 cursor-pointer accent-brand disabled:cursor-not-allowed";
+  const th = "px-3 py-2 text-xs font-semibold text-ink-muted";
+
   return (
-    <Modal open onClose={onClose} title="Fechar e receber" subtitle={`${patient?.fullName ?? "Paciente"} · situação atual: ${STATUS_LABEL[a.status].toLowerCase()}`}
+    <Modal open wide onClose={onClose} title="Fechar e receber" subtitle={`Situação atual: ${STATUS_LABEL[a.status].toLowerCase()}`}
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button>
         <Button onClick={save} loading={busy} disabled={!canSave}>{label}</Button></>}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <ul className="space-y-3">
-          {procs.map((p, i) => (
-            <li key={i} className="space-y-2">
-              {loggedOn[i]
-                ? <div className="flex min-h-11 items-center justify-between gap-3 text-sm"><span>{p.name}</span><span className="text-ink-muted">Já registrado · lançado em {dateBR(loggedOn[i]!).slice(0, 5)}</span></div>
-                : <>
+      <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="flex items-center gap-3">
+          <button data-close type="button" onClick={onClose} aria-label="Voltar" className="grid size-9 shrink-0 place-items-center rounded-md text-ink-muted transition-colors hover:bg-surface-300"><ArrowLeft aria-hidden className="size-5" /></button>
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft text-brand"><User className="size-5" /></span>
+          <div className="min-w-0">
+            <p className="truncate text-base font-semibold text-brand">{patient?.fullName ?? "Paciente"}</p>
+            <p className="text-sm text-ink-muted">Selecione os itens para gerar a fatura</p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full min-w-[34rem] border-collapse text-sm">
+            <thead className="border-b border-border bg-surface-300/50">
+              <tr>
+                <th scope="col" className="w-10 px-3 py-2 text-left">
+                  <input type="checkbox" className={cbox} aria-label="Selecionar todos" disabled={!selectable.length} checked={allOn}
+                    ref={(el) => { if (el) el.indeterminate = todo.length > 0 && !allOn; }} onChange={toggleAll} />
+                </th>
+                <th scope="col" className={`${th} text-left`}>Data</th>
+                <th scope="col" className={`${th} text-left`}>Descrição</th>
+                <th scope="col" className={`${th} text-right`}>Qtd.</th>
+                <th scope="col" className={`${th} text-right`}>Descontos (R$)</th>
+                <th scope="col" className={`${th} text-right`}>Valor final (R$)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {procs.map((p, i) => {
+                if (loggedOn[i]) return (
+                  <tr key={i} className="border-b border-border last:border-0">
+                    <td className="px-3 py-3"><input type="checkbox" className={cbox} checked disabled aria-label={`${p.name}: já registrado`} /></td>
+                    <td className="px-3 py-3 tabular-nums text-ink-muted">{dateBR(loggedOn[i]!).slice(0, 5)}</td>
+                    <td className="px-3 py-3" colSpan={4}>{p.name} <span className="text-ink-muted">· Já registrado · lançado em {dateBR(loggedOn[i]!).slice(0, 5)}</span></td>
+                  </tr>
+                );
+                const bad = cents[i] === undefined || cents[i]! < 0;
+                const isBlocked = blocked(i);
+                const on = !isBlocked && !off.has(i);
+                const edit = editing === i || (bad && on);
+                return (
+                  <Fragment key={i}>
                     {inBudget[i].length > 0 && (
-                      <div role="alert" className="flex gap-2 rounded-md bg-warning-soft p-3 text-sm">
-                        <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-                        <div className="space-y-2">
-                          <p><span className="font-semibold">{p.name}</span> já está em orçamento autorizado. Receba pelo plano/parcelas do paciente para não cobrar em dobro.</p>
-                          <Toggle checked={force.has(i)} onChange={(v) => setForce((s) => { const x = new Set(s); if (v) x.add(i); else x.delete(i); return x; })}
-                            label="Lançar mesmo assim" hint="Só se este valor for à parte do orçamento." />
+                      <tr className="border-b border-border"><td colSpan={6} className="p-2">
+                        <div role="alert" className="flex gap-2 rounded-md bg-warning-soft p-3 text-sm">
+                          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+                          <div className="space-y-2">
+                            <p><span className="font-semibold">{p.name}</span> já está em orçamento autorizado. Receba pelo plano/parcelas do paciente para não cobrar em dobro.</p>
+                            <Toggle checked={force.has(i)} onChange={(v) => setForce((s) => { const x = new Set(s); if (v) x.add(i); else x.delete(i); return x; })}
+                              label="Lançar mesmo assim" hint="Só se este valor for à parte do orçamento." />
+                          </div>
                         </div>
-                      </div>
+                      </td></tr>
                     )}
-                    {!blocked(i) && (
-                      <Field label={p.name} error={cents[i] === undefined || cents[i]! < 0 ? "Informe um valor válido." : undefined} hint={cents[i] === 0 ? "Sem cobrança: este item não será lançado." : undefined}>
-                        {(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={prices[i]} invalid={cents[i] === undefined || cents[i]! < 0}
-                          onChange={(e) => setPrices((s) => s.map((v, k) => (k === i ? e.target.value : v)))} placeholder="0,00" />}
-                      </Field>
+                    {!isBlocked && (
+                      <tr className={`border-b border-border last:border-0 ${on ? "bg-brand-soft" : ""}`}>
+                        <td className="px-3 py-3"><input type="checkbox" className={cbox} checked={on} onChange={() => toggleOne(i)} aria-label={`Selecionar ${p.name}`} /></td>
+                        <td className="px-3 py-3 tabular-nums">{dateBR(a.date).slice(0, 5)}</td>
+                        <td className="px-3 py-3">{p.name}{cents[i] === 0 && <span className="block text-xs text-ink-muted">Sem cobrança: este item não será lançado.</span>}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">1</td>
+                        <td className="px-3 py-3 text-right tabular-nums text-ink-muted">0,00</td>
+                        <td className="px-3 py-3">
+                          <div className="flex items-center justify-end gap-1">
+                            {edit
+                              ? <Input autoFocus inputMode="decimal" className="h-9 w-28 text-right tabular-nums" aria-label={`Valor final de ${p.name}`} value={prices[i]} invalid={bad}
+                                  aria-describedby={bad ? `err-${a.id}-${i}` : undefined} placeholder="0,00"
+                                  onChange={(e) => setPrices((s) => s.map((v, k) => (k === i ? e.target.value : v)))}
+                                  onBlur={() => setEditing(null)}
+                                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setEditing(null); } }} />
+                              : <span className="tabular-nums">{prices[i] || "0,00"}</span>}
+                            <button type="button" onClick={() => setEditing(i)} aria-label={`Editar valor de ${p.name}`}
+                              className="grid size-9 shrink-0 place-items-center rounded-md text-ink-muted transition-colors hover:bg-surface-300 hover:text-brand"><Pencil aria-hidden className="size-4" /></button>
+                          </div>
+                          {bad && <p id={`err-${a.id}-${i}`} className="mt-1 text-right text-xs font-semibold text-danger">Informe um valor válido.</p>}
+                        </td>
+                      </tr>
                     )}
-                  </>}
-            </li>
-          ))}
-        </ul>
-        <div className="flex items-center justify-between border-t border-border-strong pt-3 text-sm"><span className="font-semibold">Total a lançar</span><span className="font-semibold">{money(total)}</span></div>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <dl className="ml-auto w-full max-w-xs space-y-1.5 text-sm">
+          <div className="flex justify-between"><dt className="text-ink-muted">Subtotal</dt><dd className="tabular-nums">{money(total)}</dd></div>
+          <div className="flex justify-between"><dt className="text-ink-muted">Descontos</dt><dd className="tabular-nums">{money(0)}</dd></div>
+          <div className="flex justify-between border-t border-border pt-2 text-base"><dt className="font-bold">Total</dt><dd className="font-bold tabular-nums">{money(total)}</dd></div>
+        </dl>
+
         {closeFree ? (
           needsConfirm && <Toggle checked={free} onChange={setFree} label="Fechar sem cobrar" hint="Nada será lançado no caixa. Confirme para encerrar o atendimento sem valor." />
         ) : (
-          <>
+          <div className="space-y-4">
             <Toggle checked={received} onChange={setReceived} label="Já recebi" hint="Entra no caixa e no financeiro agora. Desligado, fica como a receber." />
             {received && (
               <Field label="Forma de pagamento" hint="Para parcelar, use o plano de tratamento do paciente.">
@@ -137,7 +207,7 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
                 )}
               </Field>
             )}
-          </>
+          </div>
         )}
         <button type="submit" hidden />
       </form>

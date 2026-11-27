@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Lock, Plus, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, Minus, Plus, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
 import { api, useDb, useRemoteState } from "@/lib/store";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO, plural } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
@@ -10,7 +10,7 @@ import { Button, Card, Input, PageSkeleton, Segmented, cx } from "@/components/u
 import { AgendaTabs } from "@/components/agenda-tabs";
 import { AppointmentForm } from "@/components/appointment-form";
 import { AppointmentCheckout } from "@/components/appointment-checkout";
-import { StatusCheck, StatusPopover, proColor, proTint } from "@/components/agenda-status";
+import { STATUS_CARD, StatusCheck, StatusPopover, proColor, proTint } from "@/components/agenda-status";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
 import { BlockDetail, BlockDialog } from "@/components/block-dialog";
 import { useAction } from "@/components/toast";
@@ -18,7 +18,8 @@ import { useHotkeys } from "@/lib/hotkeys";
 
 const START = 7, END = 22;
 const KIND = { consultation: "Consulta", return: "Retorno", personal: "Pessoal" };
-const HATCH = "repeating-linear-gradient(135deg, transparent 0 6px, var(--border-strong) 6px 8px)";
+const HATCH = "repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px)";
+const initials = (n: string) => { const p = n.trim().split(/\s+/); return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
 
 /** Uma coluna da grade. "pro" mostra um profissional (ou "Sem profissional"); "all" mostra todos juntos. */
 interface Col { key: string; name: string; color?: string; mode: "pro" | "all" }
@@ -30,6 +31,8 @@ export default function Page() {
   const [day, setDay] = useState(todayISO());
   const [view, setView] = useState<"day" | "week">("day");
   const [zoom, setZoom] = useState<"30" | "60">("30");
+  const [colW, setColW] = useState(200);
+  const [colorBy, setColorBy] = useState<"pro" | "status">("pro");
   const [hideWeekend, setHideWeekend] = useState(false);
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [form, setForm] = useState<{ preset?: Partial<Appointment>; editing?: Appointment } | null>(null);
@@ -121,7 +124,8 @@ export default function Page() {
   const presetPro = (col: Col) => (col.mode === "pro" && col.key !== NO_PROFESSIONAL ? col.key : undefined);
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Dia por profissional: coluna larga o bastante para nome e sobrenome; no celular a grade rola na horizontal.
-  const minCol = view === "week" ? 120 : 200;
+  const minCol = view === "week" ? Math.round(colW * 0.6) : colW;
+  const gridCols = `56px repeat(${columns.length}, minmax(${minCol}px,1fr))`;
   const setStatus = (a: Appointment, s: Appointment["status"]) => void run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
   
   const apptCard = (a: Appointment & { lane: number; lanes: number }, col: Col) => {
@@ -132,27 +136,46 @@ export default function Page() {
     const what = a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind];
     const personal = a.kind === "personal";
     const aria = `${a.time} ${who}, ${what}, ${a.durationMinutes} minutos, ${STATUS_LABEL[a.status].toLowerCase()}${pro ? `, ${pro.name}` : ""}${a.forced ? ", encaixe" : ""}${a.label ? `, etiqueta ${a.label}` : ""}`;
-    const parts = who.trim().split(/s+/);
+    const parts = who.trim().split(/\s+/);
     const shortName = personal || parts.length < 3 ? who : `${parts[0]} ${parts[parts.length - 1]}`; // nome e sobrenome
     return (
       <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${(a.lane / a.lanes) * 100}% + 2px)`, width: `calc(${100 / a.lanes}% - 4px)` }}>
         <button type="button" onClick={() => setForm({ editing: a })} aria-label={aria} title={aria}
-          style={personal ? undefined : { background: proTint(pro?.color), borderColor: proColor(pro?.color) }}
-          className={cx("absolute inset-0 overflow-hidden rounded-md border py-1 pl-2 pr-8 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
-            personal && "border-ink-muted bg-surface-300", a.status === "to_confirm" && "border-dashed", a.status === "in_service" && "ring-2 ring-brand", a.forced && "outline outline-2 outline-warning")}>
-          <span className={cx("block truncate text-[13px] font-semibold leading-4", a.status === "no_show" && "text-ink-muted line-through")}>
-            {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}{shortName}
+          style={personal || colorBy === "status" ? undefined : { background: proTint(pro?.color), borderColor: `color-mix(in srgb, ${proColor(pro?.color)} 40%, transparent)` }}
+          className={cx("absolute inset-0 overflow-hidden rounded-sm border py-1 pl-2 pr-8 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
+            personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && STATUS_CARD[a.status], a.status === "to_confirm" && "border-dashed", a.status === "in_service" && "ring-2 ring-brand", a.forced && "outline outline-2 outline-warning")}>
+          <span className={cx("block truncate text-xs leading-4", a.status === "no_show" && "text-ink-muted line-through")}>
+            {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}<span className="font-bold">{a.time}</span> {shortName}
           </span>
-          {height >= 44 && <span className="block truncate text-xs leading-4 text-ink-muted">{what} · <span className="font-semibold text-ink">{a.time}</span></span>}
+          {height >= 40 && <span className="block truncate text-[11px] leading-4 text-ink-muted">{what}</span>}
           {col.mode === "all" && pro && height >= 56 && <span className="block truncate text-[11px] leading-4 text-ink-muted"><span aria-hidden className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: proColor(pro.color) }} />{pro.name}</span>}
         </button>
-        {!personal && <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} className="absolute right-1 top-1 z-10" />}
+        {!personal && <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} className="absolute! right-1 top-1 z-10" />}
       </div>
     );
   };
 
   const filterPanel = (
     <Card className={cx("space-y-4 p-3", showFilters ? "block" : "hidden", "xl:block")}>
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold">Configurações</h2>
+        <div>
+          <label htmlFor="agenda-colw" className="mb-1 flex justify-between text-xs text-ink-muted"><span>Largura das colunas</span><span className="tabular-nums">{colW}px</span></label>
+          <input id="agenda-colw" type="range" min={140} max={320} step={10} value={colW} onChange={(e) => setColW(Number(e.target.value))} className="h-11 w-full accent-[var(--brand)]" />
+        </div>
+        <div className="space-y-1">
+          <span id="agenda-step" className="text-xs text-ink-muted">Intervalo de tempo</span>
+          <div role="group" aria-labelledby="agenda-step" className="flex items-center justify-between gap-1">
+            <button type="button" aria-label="Diminuir intervalo" disabled={zoom === "30"} onClick={() => setZoom("30")} className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Minus aria-hidden className="size-4" /></button>
+            <span aria-live="polite" className="w-16 text-center text-sm font-semibold tabular-nums">{step} min</span>
+            <button type="button" aria-label="Aumentar intervalo" disabled={zoom === "60"} onClick={() => setZoom("60")} className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Plus aria-hidden className="size-4" /></button>
+          </div>
+        </div>
+        <div className="space-y-1">
+          <span className="text-xs text-ink-muted">Cores dos agendamentos</span>
+          <div><Segmented size="sm" label="Cores dos agendamentos" value={colorBy} onChange={setColorBy} options={[{ value: "pro", label: "Por profissional" }, { value: "status", label: "Por status" }]} /></div>
+        </div>
+      </div>
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Profissionais</h2>
@@ -198,7 +221,10 @@ export default function Page() {
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-4">
-      <AgendaTabs />
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="text-xl font-semibold tracking-[-0.015em]">Atendimentos</h1>
+        <AgendaTabs />
+      </div>
       <div className="grid gap-4 xl:grid-cols-[232px_1fr]">
         <div className="space-y-4">
           <Card className="hidden p-3 xl:block">
@@ -239,13 +265,12 @@ export default function Page() {
               <button type="button" onClick={() => setDay(todayISO())} title="Atalho: T" aria-keyshortcuts="T" className="rounded-md border border-border-strong h-10 px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
               <button type="button" aria-label="Próximo" onClick={() => setDay(addDays(day, view === "day" ? 1 : 7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
             </div>
-            <h2 className="text-sm font-semibold first-letter:uppercase flex-1 min-w-48">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
+            <h2 className="text-sm font-semibold text-brand first-letter:uppercase flex-1 min-w-48" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
             <div className="flex flex-wrap items-center gap-2">
             {view === "week" && <label className="flex min-h-10 items-center gap-1.5 text-xs"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => setHideWeekend(e.target.checked)} />Sem fim de semana</label>}
-            <Segmented size="sm" label="Visualização" value={view} onChange={setView} options={[{ value: "day", label: hasPros ? "Dia por dentista" : "Dia" }, { value: "week", label: "Semana" }]} />
-            <Segmented size="sm" label="Zoom da grade" value={zoom} onChange={setZoom} options={[{ value: "30", label: "30 min" }, { value: "60", label: "60 min" }]} />
+            <Segmented size="sm" label="Visualização" value={view} onChange={setView} options={[{ value: "day", label: "Dia" }, { value: "week", label: "Semana" }]} />
             <Button size="sm" variant="secondary" onClick={() => setBlockForm({ date: day })}><Lock aria-hidden className="size-4" />Bloquear</Button>
-            <Button size="sm" title="Atalho: N" aria-keyshortcuts="N" onClick={() => setForm({ preset: { date: day } })}><Plus className="size-4" />Nova consulta</Button>
+            <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={() => setForm({ preset: { date: day } })}><Plus aria-hidden className="size-4" />Adicionar</Button>
             </div>
           </div>
 
@@ -253,13 +278,12 @@ export default function Page() {
           {!dayEmpty && (
             <div className="overflow-x-auto">
               <div style={{ minWidth: 56 + columns.length * minCol }}>
-                <div className="grid border-b border-border" style={{ gridTemplateColumns: `56px repeat(${columns.length}, minmax(0,1fr))` }}>
+                <div className="grid border-b border-border" style={{ gridTemplateColumns: gridCols }}>
                   <div className="sticky left-0 z-40 bg-surface-200" />
                   {columns.map(({ id, date: d, col }) => {
                     const untimed = colAppts(d, col).filter((a) => !a.time);
                     return (
-                      <div key={id} className="border-l border-border" style={view === "day" && col.mode === "pro" ? { background: proTint(col.color) } : undefined}>
-                        {view === "day" && col.mode === "pro" && <div aria-hidden className="h-1.5" style={{ background: col.key === NO_PROFESSIONAL ? "var(--border-strong)" : proColor(col.color) }} />}
+                      <div key={id} className="border-l border-border">
                         <div className="px-2 py-2 text-center">
                           {view === "week"
                             ? (
@@ -267,11 +291,11 @@ export default function Page() {
                                 {fromISODate(d).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} <span className={cx("inline-grid size-6 place-items-center rounded-full", d === todayISO() && "bg-brand text-on-brand")}>{Number(d.slice(8))}</span>
                               </button>
                             )
-                            : <p className="flex items-center justify-center gap-1.5 text-sm font-semibold" title={col.name}>
-                              {col.key !== NO_PROFESSIONAL && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: proColor(col.color) }} />}
-                              <span className="min-w-0 truncate">{col.name}</span>
-                              <span className="shrink-0 text-xs font-normal text-ink-muted">{colAppts(d, col).length}</span>
-                            </p>}
+                            : <div className="flex flex-col items-center gap-1" title={col.name}>
+                              <span aria-hidden className="grid size-9 place-items-center rounded-full text-xs font-bold"
+                                style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? "?" : initials(col.name)}</span>
+                              <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
+                            </div>}
                           {untimed.map((a) => (
                             <button key={a.id} type="button" onClick={() => setForm({ editing: a })} className="mt-1 block min-h-6 w-full truncate rounded-sm bg-surface-300 px-1 text-[11px]" title={`${name(a)} · horário a definir`}>
                               ⏱ {name(a)}
@@ -284,9 +308,9 @@ export default function Page() {
                 </div>
 
                 <div ref={scroller} className="relative max-h-[max(28rem,calc(100dvh-17rem))] overflow-y-auto">
-                  <div className="grid" style={{ gridTemplateColumns: `56px repeat(${columns.length}, minmax(0,1fr))`, height: (END - START) * hourPx }}>
+                  <div className="grid" style={{ gridTemplateColumns: gridCols, height: (END - START) * hourPx }}>
                     <div className="sticky left-0 z-40 bg-surface-200">
-                      {hours.map((h) => <span key={h} className={cx("absolute right-2 text-[11px] text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
+                      {hours.map((h) => <span key={h} className={cx("absolute right-2 text-[10px] text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
                     </div>
                     {columns.map(({ id, date: d, col }) => {
                       const placed = layoutLanes(colAppts(d, col).filter((a) => a.time).map((a) => ({ ...a, start: toMin(a.time!), end: toMin(a.time!) + a.durationMinutes })));
@@ -297,20 +321,20 @@ export default function Page() {
                             return (
                               <button key={i} type="button" aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={min % 60 === 0 ? 0 : -1}
                                 onClick={() => setForm({ preset: { date: d, time: fmtMin(min), professionalId: presetPro(col) } })}
-                                className={cx("absolute inset-x-0 hover:bg-brand-soft/60 focus:bg-brand-soft", min % 60 === 0 ? "border-t border-border" : "border-t border-dotted border-border")}
+                                className={cx("absolute inset-x-0 hover:bg-brand-soft/60 focus:bg-brand-soft", min % 60 === 0 ? "border-t border-border" : "border-t border-dotted border-border/60")}
                                 style={{ top: i * step * ppm, height: step * ppm }} />
                             );
                           })}
                           {colBlocks(d, col).map((b) => (
                             <button key={b.id} type="button" onClick={() => setBlockView(b)} aria-label={`Bloqueado das ${b.startTime} às ${b.endTime}: ${b.reason}${proOf(b.professionalId) ? `, ${proOf(b.professionalId)!.name}` : ", toda a clínica"}`}
-                              className="absolute inset-x-0.5 z-10 overflow-hidden rounded-sm border border-border-strong bg-surface-300 px-1 text-left text-[11px] text-ink-muted"
+                              className="absolute inset-x-0.5 z-10 overflow-hidden rounded-sm border border-border bg-surface-300 px-1 text-left text-[11px] text-ink-muted"
                               style={{ top: (toMin(b.startTime) - START * 60) * ppm, height: Math.max(20, (toMin(b.endTime) - toMin(b.startTime)) * ppm - 1), backgroundImage: HATCH }}>
                               <span className="inline-flex max-w-full items-center gap-1 rounded-sm bg-surface-300 px-1"><Lock aria-hidden className="size-3 shrink-0" /><span className="truncate">{b.reason}</span></span>
                             </button>
                           ))}
                           {d === todayISO() && nowMin >= START * 60 && nowMin <= END * 60 && (
-                            <div aria-hidden className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-brand" style={{ top: (nowMin - START * 60) * ppm }}>
-                              <span className="absolute -left-1 -top-1.5 size-2.5 rounded-full bg-brand" />
+                            <div aria-hidden className="pointer-events-none absolute inset-x-0 z-30 border-t border-danger" style={{ top: (nowMin - START * 60) * ppm }}>
+                              <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-danger" />
                             </div>
                           )}
                           {placed.map((a) => apptCard(a, col))}

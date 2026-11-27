@@ -39,9 +39,12 @@ export function Field({ label, error, hint, children, className }: { label: stri
   const id = useId();
   const descId = error || hint ? `${id}-desc` : undefined;
   return (
-    <div className={cx("flex flex-col gap-2", className)}>
-      <label htmlFor={id} className="text-[13px] font-semibold leading-4 tracking-[0.005em] text-ink">{label}</label>
-      {children(id, descId)}
+    <div className={cx("flex flex-col gap-1.5", className)}>
+      {/* Campo contornado: o rótulo "corta" a borda de cima, como nos formulários de referência. */}
+      <div className="relative pt-2">
+        <label htmlFor={id} className="pointer-events-none absolute left-3 top-0 z-10 bg-surface-100 px-1.5 text-xs font-medium leading-4 text-ink-muted">{label}</label>
+        {children(id, descId)}
+      </div>
       {error ? <p id={descId} className="flex items-start gap-1.5 text-sm font-semibold text-danger"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{error}</p>
         : hint && <p id={descId} className="text-sm text-ink-muted">{hint}</p>}
     </div>

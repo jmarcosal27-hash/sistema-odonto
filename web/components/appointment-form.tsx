@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { Plus, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, Banknote, CalendarDays, Clock, Plus, Stethoscope, Timer, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
 import type { Appointment, AppointmentKind, AppointmentProcedure, AppointmentStatus } from "@/lib/types";
 import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, procedureTotals, repeatDates } from "@/lib/agenda";
 import { allProcedures, api, useDb } from "@/lib/store";
@@ -14,7 +14,17 @@ import { useToast } from "./toast";
 
 const DURATIONS = [15, 30, 45, 60, 90];
 const FLOW: AppointmentStatus[] = ["to_confirm", "confirmed", "waiting", "in_service", "done"];
-type Tab = "dados" | "proc" | "sit" | "mais";
+type Tab = "dados" | "sit" | "mais";
+
+/** Campo contornado com ícone à esquerda (o rótulo do <Field> continua sobre a borda). */
+function Ico({ icon: I, children }: { icon: LucideIcon; children: React.ReactNode }) {
+  return <div className="relative"><I aria-hidden className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-ink-muted" />{children}</div>;
+}
+
+/** Divisor de seção: texto e linha fina ("Procedimento 1 ———"). */
+function Divider({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return <div className="flex items-center gap-3"><span className="text-sm font-semibold">{children}</span><span aria-hidden className="h-px flex-1 bg-border" />{action}</div>;
+}
 
 /** Linha editável: valor e duração como texto, para não brigar com a digitação. */
 interface Row { k: number; name: string; price: string; minutes: string; procedureId?: string }
@@ -45,7 +55,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
   const personal = a.kind === "personal";
-  const tabs: { id: Tab; label: string }[] = [{ id: "dados", label: "Dados" }, { id: "proc", label: personal ? "Duração" : "Procedimentos" }, { id: "sit", label: "Situação" }, { id: "mais", label: "Mais" }];
+  const tabs: { id: Tab; label: string }[] = [{ id: "dados", label: "Atendimento" }, { id: "sit", label: "Situação" }, { id: "mais", label: "Mais" }];
   const onTabKey = (e: React.KeyboardEvent) => {
     const i = tabs.findIndex((t) => t.id === tab);
     const k = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
@@ -85,7 +95,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
   const save = async () => {
     setTried(true); setError(null);
     if (missing || !a.date) return fail("dados");
-    if (rows.some((r) => r.name.trim() && !(Number(r.minutes) >= 1))) return fail("proc", "Informe a duração de cada procedimento (em minutos).");
+    if (rows.some((r) => r.name.trim() && !(Number(r.minutes) >= 1))) return fail("dados", "Informe a duração de cada procedimento (em minutos).");
     if (repeat && !editing && (!(Number(times) >= 2) || Number(times) > MAX_REPEAT)) return fail("mais", `Repita de 2 a ${MAX_REPEAT} vezes.`);
     if (conflicts.length && !a.forced) return setError(`${conflicts[0].text}${conflicts.length > 1 ? ` (e mais ${plural(conflicts.length - 1, "data", "datas")} da série)` : ""} Marque "Forçar encaixe" para marcar mesmo assim.`);
     const base = { ...(a as Appointment), patientId: personal ? undefined : a.patientId, professionalId: a.professionalId || undefined,
@@ -105,9 +115,10 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
 
   return (
     <>
-      <Modal open={open} onClose={onClose} wide title={editing ? "Editar compromisso" : "Novo compromisso"}
+      <Modal open={open} onClose={onClose} wide title="Atendimento" subtitle={editing ? "Editar compromisso" : "Novo compromisso"}
         footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={() => void save()}>{editing ? "Salvar" : dates.length > 1 ? `Marcar ${dates.length}` : "Marcar"}</Button></>}>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <button type="button" onClick={onClose} className="-ml-2 inline-flex h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-ink-muted hover:bg-surface-300 hover:text-ink"><ArrowLeft aria-hidden className="size-4" />Voltar</button>
           <ErrorNote message={error} />
           <div role="tablist" aria-label="Seções do compromisso" className="flex gap-1 border-b border-border" onKeyDown={onTabKey}>
             {tabs.map((t) => (
@@ -117,46 +128,52 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
             ))}
           </div>
           {tabs.map((t) => (
-            <div key={t.id} id={`${uid}-panel-${t.id}`} role="tabpanel" aria-labelledby={`${uid}-tab-${t.id}`} hidden={tab !== t.id} className="min-h-[22rem] space-y-4">
+            <div key={t.id} id={`${uid}-panel-${t.id}`} role="tabpanel" aria-labelledby={`${uid}-tab-${t.id}`} hidden={tab !== t.id} className="min-h-[22rem] space-y-5">
               {t.id === "dados" && <>
           <Segmented label="Tipo" value={a.kind as AppointmentKind} onChange={(v) => set({ kind: v })}
             options={[{ value: "consultation", label: "Consulta" }, { value: "return", label: "Retorno" }, { value: "personal", label: "Pessoal" }]} />
             {personal
-              ? <Field label="Descrição" error={tried && missing ? "Dê um nome ao compromisso." : undefined}>{(id, d) => <Input id={id} aria-describedby={d} value={a.title ?? ""} onChange={(e) => set({ title: e.target.value })} placeholder="Ex.: curso, reunião, banco" />}</Field>
-              : <PatientPicker patients={db.patients} value={a.patientId} onChange={(v) => set({ patientId: v })} onCreate={setNewPatient} invalid={tried && missing} />}
+              ? <Field label="Descrição" error={tried && missing ? "Dê um nome ao compromisso." : undefined}>{(id, d) => <Input id={id} aria-describedby={d} className="px-4" value={a.title ?? ""} onChange={(e) => set({ title: e.target.value })} placeholder="Ex.: curso, reunião, banco" />}</Field>
+              : <PatientPicker patients={db.patients} value={a.patientId} onChange={(v) => set({ patientId: v })} onCreate={setNewPatient} invalid={tried && missing} icon={<UserRound />} />}
             {db.professionals.length > 0 && (
               <Field label="Profissional">
                 {(id) => (
-                  <Select id={id} value={a.professionalId ?? ""} onChange={(e) => set({ professionalId: e.target.value || undefined })}>
+                  <Ico icon={UserRound}><Select id={id} className="pl-10" value={a.professionalId ?? ""} onChange={(e) => set({ professionalId: e.target.value || undefined })}>
                     <option value="">Sem profissional</option>
                     {professionals.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (inativo)"}</option>)}
-                  </Select>
+                  </Select></Ico>
                 )}
               </Field>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Dia">{(id) => <Input id={id} type="date" value={a.date ?? ""} onChange={(e) => set({ date: e.target.value })} />}</Field>
-              <Field label="Horário" hint="Em branco = a definir">{(id, d) => <Input id={id} aria-describedby={d} type="time" step={300} value={a.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined })} />}</Field>
+              <Field label="Data">{(id) => <Ico icon={CalendarDays}><Input id={id} className="pl-10" type="date" value={a.date ?? ""} onChange={(e) => set({ date: e.target.value })} /></Ico>}</Field>
+              <Field label="Horário" hint="Em branco = a definir">{(id, d) => <Ico icon={Clock}><Input id={id} aria-describedby={d} className="pl-10" type="time" step={300} value={a.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined })} /></Ico>}</Field>
             </div>
               </>}
-              {t.id === "proc" && <>
+              {t.id === "dados" && <>
 {!personal && (
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-semibold">Procedimentos</legend>
+              <fieldset className="space-y-4">
+                <legend className="sr-only">Procedimentos</legend>
                 <datalist id="agenda-procedimentos">{catalog.map((p) => <option key={p.id} value={p.name} />)}</datalist>
                 {rows.map((r, i) => (
-                  <div key={r.k} className="grid grid-cols-[1fr_auto] items-end gap-2 sm:grid-cols-[1fr_5.5rem_6.5rem_auto]">
-                    <Field label={`Procedimento ${i + 1}`}>{(id) => <Input id={id} list="agenda-procedimentos" maxLength={120} value={r.name} onChange={(e) => pickName(r.k, e.target.value)} placeholder="Ex.: Limpeza" />}</Field>
-                    <button type="button" aria-label={`Remover procedimento ${i + 1}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}
-                      className="order-2 grid size-11 place-items-center rounded-md text-ink-muted hover:bg-surface-300 sm:order-1"><X aria-hidden className="size-5" /></button>
-                    <div className="order-3 col-span-2 grid grid-cols-2 gap-2 sm:contents">
-                      <Field label="Minutos">{(id) => <Input id={id} inputMode="numeric" value={r.minutes} onChange={(e) => setRow(r.k, { minutes: e.target.value.replace(/\D/g, "").slice(0, 3) })} />}</Field>
-                      <Field label="Valor (R$)">{(id) => <Input id={id} inputMode="decimal" value={r.price} onChange={(e) => setRow(r.k, { price: e.target.value })} placeholder="0,00" />}</Field>
+                  <div key={r.k} className="space-y-3">
+                    <Divider action={<button type="button" aria-label={`Remover procedimento ${i + 1}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}
+                      className="grid size-11 place-items-center rounded-md text-ink-muted hover:bg-surface-300"><X aria-hidden className="size-5" /></button>}>Procedimento {i + 1}</Divider>
+                    <Field label="Nome do procedimento">{(id) => <Ico icon={Stethoscope}><Input id={id} className="pl-10" list="agenda-procedimentos" maxLength={120} value={r.name} onChange={(e) => pickName(r.k, e.target.value)} placeholder="Ex.: Limpeza" /></Ico>}</Field>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Duração (min)">{(id) => <Ico icon={Timer}><Input id={id} className="pl-10" inputMode="numeric" value={r.minutes} onChange={(e) => setRow(r.k, { minutes: e.target.value.replace(/\D/g, "").slice(0, 3) })} /></Ico>}</Field>
+                      <Field label="Preço (R$)">{(id) => <Ico icon={Banknote}><Input id={id} className="pl-10" inputMode="decimal" value={r.price} onChange={(e) => setRow(r.k, { price: e.target.value })} placeholder="0,00" /></Ico>}</Field>
                     </div>
                   </div>
                 ))}
-                {rows.length < MAX_PROCEDURES && <Button type="button" size="sm" variant="secondary" onClick={() => setRows((r) => [...r, toRow()])}><Plus aria-hidden className="size-4" />Adicionar procedimento</Button>}
-                {procs.length > 0 && <p className="text-sm font-semibold" aria-live="polite">Total: {totals.minutes} min · {money(totals.cents)}</p>}
+                {rows.length < MAX_PROCEDURES && <button type="button" onClick={() => setRows((r) => [...r, toRow()])} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm font-semibold text-brand hover:underline"><Plus aria-hidden className="size-4" />{rows.length ? "Adicionar mais procedimentos" : "Adicionar procedimento"}</button>}
+                {procs.length > 0 && (
+                  <dl className="ml-auto w-full max-w-64 space-y-1 text-sm" aria-live="polite">
+                    <div className="flex justify-between"><dt className="text-ink-muted">Duração</dt><dd className="tabular-nums">{totals.minutes} min</dd></div>
+                    <div className="flex justify-between"><dt className="text-ink-muted">Subtotal</dt><dd className="tabular-nums">{money(totals.cents)}</dd></div>
+                    <div className="flex justify-between border-t border-border pt-1 font-semibold"><dt>Total</dt><dd className="tabular-nums">{money(totals.cents)}</dd></div>
+                  </dl>
+                )}
               </fieldset>
             )}
             {procs.length === 0 && (

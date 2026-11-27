@@ -22,16 +22,17 @@
 
   --radius-icon: 22%;
 
-  /* Tema claro: "Receituário" — papel, tinta da marca e carimbo */
-  --paper: #f6f7f9;
+  /* Tema claro: fundo branco e superfícies neutras; o roxo da marca fica só nos pontos de ação
+     (item ativo do menu, botão principal, links, foco). */
+  --paper: #ffffff;
   --surface-100: #ffffff;
   --surface-200: #ffffff;
-  --surface-300: #eef0f3;
-  --ink: #1f1b2e;
-  --ink-muted: #625c78;
-  --border: #e1e4ea;
-  --border-strong: #878c9b;
-  --rule: #1f1b2e;
+  --surface-300: #f4f4f5;
+  --ink: #18181b;
+  --ink-muted: #6b6b76;
+  --border: #e4e4e7;
+  --border-strong: #8b8b95;
+  --rule: #18181b;
   --brand: #6d4fd8;
   --brand-hover: #5a3ec0;
   --on-brand: #ffffff;
@@ -48,14 +49,15 @@
   --so-shadow-hover: 0 1px 2px rgba(31, 27, 46, 0.05), 0 8px 24px -8px rgba(31, 27, 46, 0.14);
   --so-btn-shine: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --so-shadow-md: 0 24px 48px -12px rgba(31, 27, 46, 0.28), 0 4px 12px -4px rgba(31, 27, 46, 0.12);
-  /* Barra lateral: campo chapado na tinta da marca, nos dois temas */
-  --rail: #1f1b2e;
-  --rail-ink: #ece8f8;
-  --rail-muted: #b3abcf;
-  --rail-hover: #2e2843;
-  --rail-line: #3a3358;
-  --rail-mark: #bba8f5;
-  --rail-active: #f7f6fa;
+  /* Barra lateral: branca no tema claro; no escuro volta ao campo na tinta da marca (blocos dark abaixo) */
+  --rail: #ffffff;
+  --rail-ink: #18181b;
+  --rail-muted: #6b6b76;
+  --rail-hover: #f4f4f5;
+  --rail-line: #e4e4e7;
+  --rail-mark: #6d4fd8;
+  --rail-active: #f1eefb;
+  --rail-active-ink: #5a3ec0;
   /* Cores de etapa dos kanbans (vendas e prótese) */
   --stage-blue: #1a6fd1;
   --stage-teal: #0e9f8e;
@@ -94,8 +96,13 @@
     --so-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
     --so-btn-shine: inset 0 1px 0 rgba(255, 255, 255, 0.28);
     --rail: #1f1b2e;
+    --rail-ink: #ece8f8;
+    --rail-muted: #b3abcf;
     --rail-hover: #2c2740;
     --rail-line: #353049;
+    --rail-mark: #bba8f5;
+    --rail-active: #f7f6fa;
+    --rail-active-ink: #1f1b2e;
     --stage-blue: #7db4f5;
     --stage-teal: #5eead4;
     --stage-amber: #f5c451;
@@ -133,8 +140,13 @@
   --so-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
   --so-btn-shine: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   --rail: #1f1b2e;
+  --rail-ink: #ece8f8;
+  --rail-muted: #b3abcf;
   --rail-hover: #2c2740;
   --rail-line: #353049;
+  --rail-mark: #bba8f5;
+  --rail-active: #f7f6fa;
+  --rail-active-ink: #1f1b2e;
   --stage-blue: #7db4f5;
   --stage-teal: #5eead4;
   --stage-amber: #f5c451;
@@ -153,6 +165,7 @@
   --color-rail-line: var(--rail-line);
   --color-rail-mark: var(--rail-mark);
   --color-rail-active: var(--rail-active);
+  --color-rail-active-ink: var(--rail-active-ink);
   --color-surface-100: var(--surface-100);
   --color-surface-200: var(--surface-200);
   --color-surface-300: var(--surface-300);
