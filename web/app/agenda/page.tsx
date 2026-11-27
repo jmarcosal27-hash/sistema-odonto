@@ -46,6 +46,14 @@ export default function Page() {
   const [now, setNow] = useState(() => new Date());
   const scroller = useRef<HTMLDivElement>(null);
 
+  // Ajusta a altura da grade ao que sobra da janela (abaixo dela, só o respiro da página).
+  useEffect(() => {
+    const fit = () => { const el = scroller.current; if (el) el.style.maxHeight = `${Math.max(448, window.innerHeight - el.getBoundingClientRect().top - 52)}px`; };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
+
   const hourPx = zoom === "30" ? 96 : 56;
   const ppm = hourPx / 60;
   const step = Number(zoom);
@@ -235,7 +243,7 @@ export default function Page() {
         <AgendaTabs />
       </div>
       <div className="grid gap-4 xl:grid-cols-[232px_1fr]">
-        <div className="space-y-4">
+        <div className="space-y-4 xl:max-h-[calc(100dvh-15.5rem)] xl:overflow-y-auto xl:pr-1">
           <Card className="hidden p-3 xl:block">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-semibold first-letter:uppercase">{fromISODate(month + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2>
@@ -285,9 +293,9 @@ export default function Page() {
 
           {dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
           {!dayEmpty && (
-            <div className="overflow-x-auto">
+            <div ref={scroller} className="overflow-auto">
               <div style={{ minWidth: 56 + columns.length * minCol }}>
-                <div className="grid border-b border-border" style={{ gridTemplateColumns: gridCols }}>
+                <div className="sticky top-0 z-50 grid border-b border-border bg-surface-200" style={{ gridTemplateColumns: gridCols }}>
                   <div className="sticky left-0 z-40 bg-surface-200" />
                   {columns.map(({ id, date: d, col }) => {
                     const untimed = colAppts(d, col).filter((a) => !a.time);
@@ -316,7 +324,7 @@ export default function Page() {
                   })}
                 </div>
 
-                <div ref={scroller} className="relative max-h-[max(28rem,calc(100dvh-14rem))] overflow-y-auto">
+                <div className="relative">
                   <div className="grid" style={{ gridTemplateColumns: gridCols, height: (END - START) * hourPx }}>
                     <div className="sticky left-0 z-40 bg-surface-200">
                       {hours.map((h) => <span key={h} className={cx("absolute right-2 text-[10px] text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
