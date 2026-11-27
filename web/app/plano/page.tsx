@@ -34,6 +34,8 @@ function PlanEditor() {
   const [patientId, setPatientId] = useState<string | undefined>(params.get("paciente") ?? undefined);
   const [kind, setKind] = useState<"adult" | "child">("adult");
   const [region, setRegion] = useState<Region>("all");
+  // No celular cabem ~8 dentes por linha com área de toque decente: começa por uma região.
+  useEffect(() => { if (window.matchMedia("(max-width: 639px)").matches) setRegion("ur"); }, []);
   const [items, setItems] = useState<PlanItem[]>([]);
   // Rascunho do odontograma. Sem rascunho, a tela mostra o que está salvo no paciente (db.odontograms).
   const [draft, setDraft] = useState<{ pid?: string; teeth: OdontogramTeeth } | null>(null);
@@ -131,7 +133,7 @@ function PlanEditor() {
 
   return (
     <div className="space-y-4">
-      <Card className="grid gap-3 md:grid-cols-[auto_1fr_auto] md:items-end">
+      <Card className="grid justify-items-center gap-3 text-center md:grid-cols-[auto_1fr_auto] md:items-end md:justify-items-stretch md:text-left">
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-ink-muted">Dentição</span>
           <Segmented label="Dentição" value={hofTab ? "hof" : kind}
@@ -158,12 +160,12 @@ function PlanEditor() {
         </Card>
       ) : (
       <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="mb-4 flex flex-wrap items-center justify-center gap-3 text-center sm:justify-between sm:text-left">
           <div>
             <h2 className="font-semibold">Odontograma</h2>
             <p className="text-xs text-ink-muted">Selecione um dente (ou use as setas do teclado) e marque a condição.</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             {marksDirty
               ? <Button size="sm" onClick={() => saveMarks(true)} loading={savingMarks} disabled={!patientId || unavailable}>Salvar odontograma</Button>
               : saved && <p className="text-xs text-ink-muted">Odontograma salvo em {dateBR(saved.updatedAt)}</p>}
@@ -178,14 +180,14 @@ function PlanEditor() {
       </Card>
       )}
 
-      <div className="sticky top-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-200 p-4 shadow-md">
+      <div className="sticky top-16 z-20 flex flex-wrap items-center justify-center gap-3 rounded-lg bg-surface-200 p-4 text-center shadow-md sm:justify-between sm:text-left">
         <div>
           <p className="text-xs text-ink-muted">Total do plano · vale por 30 dias</p>
           <p className="text-[22px] font-bold text-success tabular-nums">{money(total)}</p>
           {discountCents > 0 && <p className="text-xs text-ink-muted">{money(subtotal)} − desconto {money(discountCents)}</p>}
           {undefinedCount > 0 && <p className="text-xs text-warning">{undefinedCount} {undefinedCount === 1 ? "item" : "itens"} sem valor</p>}
         </div>
-        <div className="flex flex-col items-end gap-1">
+        <div className="flex flex-col items-center gap-1 sm:items-end">
           <Button size="lg" onClick={generate} loading={saving} disabled={!items.length || savingMarks} aria-describedby={items.length && patientId ? undefined : "gerar-dica"}>Gerar orçamento</Button>
           {!items.length ? <p id="gerar-dica" className="text-xs text-ink-muted">Clique num dente e escolha um procedimento para começar.</p>
             : !patientId && <p id="gerar-dica" className="text-xs text-warning">Falta escolher o paciente, no topo da tela.</p>}

@@ -102,7 +102,7 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
 
 export function Segmented<T extends string>({ value, onChange, options, label, size = "md" }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string; size?: "sm" | "md" }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap gap-1 rounded-md bg-surface-300 p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-md bg-surface-300 p-1">
       {options.map((o) => (
         <button
           key={o.value} type="button" role="radio" aria-checked={value === o.value}

@@ -160,7 +160,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <aside className="hidden lg:block sticky top-0 h-dvh border-r border-rail-line bg-rail text-rail-ink">{renderNav()}</aside>
 
         {drawer && (
-          <div className="so-fade lg:hidden fixed inset-0 z-40 bg-brand-ink/60 backdrop-blur-sm" onClick={() => setDrawer(false)}>
+          <div className="so-fade lg:hidden fixed inset-0 z-[60] bg-brand-ink/60 backdrop-blur-sm" onClick={() => setDrawer(false)}>
             <aside ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Menu" className="so-fade h-full w-72 max-w-[85vw] bg-rail text-rail-ink" onClick={(e) => e.stopPropagation()}>
               <button type="button" aria-label="Fechar menu" onClick={() => setDrawer(false)} className="absolute left-[min(18rem,85vw)] top-3 ml-2 grid size-11 place-items-center rounded-md bg-surface-200 shadow-sm"><X aria-hidden className="size-5" /></button>
               {renderNav()}

@@ -240,7 +240,7 @@ export default function Page() {
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 sm:justify-between">
         <AgendaTabs />
       </div>
       <div className={cx("grid gap-4", side && "xl:grid-cols-[232px_1fr]")}>
@@ -277,15 +277,15 @@ export default function Page() {
         </div>
 
         <Card className="min-w-0 p-0 overflow-hidden">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border p-3">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-b border-border p-3 sm:justify-start">
             <div className="flex items-center gap-1">
               <button type="button" aria-label={side ? "Ocultar calendário e configurações" : "Mostrar calendário e configurações"} aria-expanded={side} title={side ? "Ocultar painel" : "Mostrar painel"} onClick={() => setSide((v) => !v)} className="hidden size-10 place-items-center rounded-md hover:bg-surface-300 xl:grid">{side ? <ChevronsLeft aria-hidden className="size-4" /> : <ChevronsRight aria-hidden className="size-4" />}</button>
               <button type="button" aria-label="Anterior" onClick={() => setDay(addDays(day, view === "day" ? -1 : -7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
               <button type="button" onClick={() => setDay(todayISO())} title="Atalho: T" aria-keyshortcuts="T" className="rounded-md border border-border-strong h-10 px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
               <button type="button" aria-label="Próximo" onClick={() => setDay(addDays(day, view === "day" ? 1 : 7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
             </div>
-            <h2 className="text-sm font-semibold text-brand first-letter:uppercase flex-1 min-w-48" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
-            <div className="flex flex-wrap items-center gap-2">
+            <h2 className="order-last w-full text-center text-sm font-semibold text-brand first-letter:uppercase sm:order-none sm:w-auto sm:min-w-48 sm:flex-1 sm:text-left" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
+            <div className="flex flex-wrap items-center justify-center gap-2">
             {view === "week" && <label className="flex min-h-10 items-center gap-1.5 text-xs"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => setHideWeekend(e.target.checked)} />Sem fim de semana</label>}
             <Segmented size="sm" label="Visualização" value={view} onChange={setView} options={[{ value: "day", label: "Dia" }, { value: "week", label: "Semana" }]} />
             <Button size="sm" variant="secondary" onClick={() => setBlockForm({ date: day })}><Lock aria-hidden className="size-4" />Bloquear</Button>
@@ -295,7 +295,7 @@ export default function Page() {
 
           {dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
           {!dayEmpty && (
-            <div ref={scroller} className="overflow-auto">
+            <div ref={scroller} className="isolate overflow-auto">
               <div style={{ minWidth: 56 + columns.length * minCol }}>
                 <div className="sticky top-0 z-50 grid border-b border-border bg-surface-200" style={{ gridTemplateColumns: gridCols }}>
                   <div className="sticky left-0 z-40 bg-surface-200" />

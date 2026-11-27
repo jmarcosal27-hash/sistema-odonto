@@ -36,7 +36,7 @@ export function Odontogram({ upper, lower, marks, planned, onConditions, onSelec
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto [scrollbar-gutter:stable]">
         <div className="mx-auto w-max space-y-2 px-2 py-3 text-ink">
           <div className="flex justify-between text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
             <span>Direita do paciente</span><span>Esquerda do paciente</span>
@@ -54,7 +54,7 @@ export function Odontogram({ upper, lower, marks, planned, onConditions, onSelec
                     key={n} type="button" ref={(el) => { refs.current[n] = el; }}
                     aria-label={`Dente ${n}${names ? ": " + names : ""}${planned?.has(n) ? ", com procedimento no plano" : ""}`}
                     aria-pressed={current === n}
-                    onClick={() => setActive(n)}
+                    onClick={() => { setActive(n); if (!window.matchMedia("(min-width: 640px)").matches) onSelect(n); }}
                     onKeyDown={(e) => { if (e.key.startsWith("Arrow")) { e.preventDefault(); move(n, e.key); } }}
                     className={cx("flex min-h-11 w-11 shrink-0 flex-col sm:w-12 lg:w-14 items-center justify-start rounded-md px-0.5 py-1 transition hover:bg-surface-100 focus-visible:outline-2 focus-visible:outline-brand",
                       current === n && "bg-brand-soft ring-2 ring-brand",
@@ -74,9 +74,9 @@ export function Odontogram({ upper, lower, marks, planned, onConditions, onSelec
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2 text-center sm:justify-between sm:text-left">
         <p className="text-xs text-ink-muted" aria-live="polite">
-          {current === undefined ? "Escolha um dente e depois a condição abaixo." : `Dente ${current} selecionado. Toque numa condição para marcar ou desmarcar.`}
+          {current === undefined ? "Toque num dente para marcar a situação e adicionar procedimentos." : `Dente ${current} selecionado. Toque numa condição para marcar ou desmarcar.`}
         </p>
         {current !== undefined && (
           <button type="button" onClick={() => onSelect(current)}
@@ -86,7 +86,7 @@ export function Odontogram({ upper, lower, marks, planned, onConditions, onSelec
         )}
       </div>
 
-      <ul role="group" aria-label="Condições do dente" className="flex flex-wrap gap-1.5">
+      <ul role="group" aria-label="Condições do dente" className="flex flex-wrap justify-center gap-1.5 sm:justify-start">
         {CONDITION_META.map((k) => {
           const on = activeConditions.includes(k.id);
           return (
