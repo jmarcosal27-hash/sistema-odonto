@@ -31,9 +31,9 @@ export default function Page() {
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <nav aria-label="Ajustes" className="flex justify-center">
-        <ul className="inline-flex rounded-pill bg-surface-300 p-1 gap-1">
-          <li><Link href="/ajustes" aria-current="page" className="inline-flex h-8 items-center rounded-pill bg-surface-200 px-4 text-sm font-semibold shadow-sm">Ajustes</Link></li>
-          <li><Link href="/ajustes/conta" className="inline-flex h-8 items-center rounded-pill px-4 text-sm font-semibold text-ink-muted">Assinatura</Link></li>
+        <ul className="inline-flex rounded-md bg-surface-300 p-1 gap-1">
+          <li><Link href="/ajustes" aria-current="page" className="inline-flex h-8 items-center rounded-md bg-surface-200 px-4 text-sm font-semibold shadow-sm">Ajustes</Link></li>
+          <li><Link href="/ajustes/conta" className="inline-flex h-8 items-center rounded-md px-4 text-sm font-semibold text-ink-muted">Assinatura</Link></li>
         </ul>
       </nav>
 
@@ -41,6 +41,7 @@ export default function Page() {
         <h2 className="font-semibold">Seu perfil</h2>
         {!p.professionalName && <p className="rounded-md bg-warning-soft px-3 py-2 text-sm">Sem nome, o orçamento impresso sai sem identificação.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nome da clínica" hint="Aparece no topo das telas e nos documentos impressos.">{(id, d) => <Input id={id} aria-describedby={d} maxLength={80} value={p.clinicName ?? ""} onChange={(e) => set({ clinicName: e.target.value })} placeholder="Ex.: Clínica Sorriso" />}</Field>
           <Field label="Nome profissional">{(id) => <Input id={id} value={p.professionalName ?? ""} onChange={(e) => set({ professionalName: e.target.value })} placeholder="Ex.: Dra. Camila Rocha" />}</Field>
           <div className="grid grid-cols-[1fr_7rem] gap-3 items-start">
             <Field label="CRO" hint="Obrigatório para receitas e atestados.">{(id, d) => <Input id={id} aria-describedby={d} inputMode="numeric" maxLength={8} value={p.cro ?? ""} onChange={(e) => set({ cro: e.target.value.replace(/\D/g, "") })} placeholder="Só números" />}</Field>

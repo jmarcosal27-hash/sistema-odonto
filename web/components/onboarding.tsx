@@ -29,7 +29,7 @@ export function Onboarding({ open, onClose }: { open: boolean; onClose: () => vo
             return (
               <button key={s.id} type="button" aria-pressed={on}
                 onClick={() => set({ activeSpecialtyIds: on ? p.activeSpecialtyIds.filter((x) => x !== s.id) : [...p.activeSpecialtyIds, s.id] })}
-                className={cx("rounded-pill px-3 h-8 text-sm border", on ? "bg-brand text-on-brand border-brand" : "border-border-strong")}>
+                className={cx("rounded-md px-3 h-8 text-sm border", on ? "bg-brand text-on-brand border-brand" : "border-border-strong")}>
                 {s.name}
               </button>
             );

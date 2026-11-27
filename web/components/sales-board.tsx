@@ -83,7 +83,7 @@ export function SalesBoard({ stages, byStage, patientName, onOpen, onMove, onMan
                 </h2>
                 {onManageStages && (
                   <button type="button" onClick={onManageStages} aria-label={`Opções da etapa ${st.name}: editar etapas`} title="Editar etapas"
-                    className="grid size-8 shrink-0 place-items-center rounded-pill text-ink-muted transition-colors duration-150 hover:bg-surface-100">
+                    className="grid size-8 shrink-0 place-items-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-surface-100">
                     <MoreVertical aria-hidden className="size-4" />
                   </button>
                 )}

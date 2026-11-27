@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import type {
-  AnamnesisAnswer, AnamnesisQuestion, Certificate, ClinicalNote, CustomDocument, Medication, Prescription, PrescriptionItem, PrescriptionTemplate,
+  AnamnesisAnswer, AnamnesisQuestion, Certificate, ClinicalNote, CustomDocument, OdontogramTeeth, Medication, Prescription, PrescriptionItem, PrescriptionTemplate,
   Appointment, Db, Expense, Installment, Patient, PatientEvent, PaymentMethod, PlanItem,
   Procedure, Profile, RecallStatus, CashMethod, CashMovement, CommissionPayoutItem, CommissionRule, Treatment, TreatmentPlan, MessageTemplate, WaitlistEntry, Opportunity, ProsthesisJob, Professional,
 } from "./types";
@@ -14,10 +14,11 @@ import { MAX_COMMENT } from "./types";
 import { addProsthesisEvent, moveProsthesis, normalizeJob, normalizeLab, type JobInput } from "./prosthesis";
 import { backfillSales,defaultStages, moveOpportunity, pushEvent, sortedStages, stageOfKind, syncBudgetOpportunity } from "./sales";
 import { BASE_PROCEDURES, DEFAULT_ACTIVE_SPECIALTIES, hasUnanswered } from "./catalog";
-import { addDays, todayISO, uid } from "./format";
+import { addDays, dateBR, todayISO, uid } from "./format";
 import { MAX_BLOCK_DAYS, prepareAppointment, toMin } from "./agenda";
 import { checkHofItem } from "./hof";
-import { checkMovement, checkRule } from "./cash";
+import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
+import { checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchCashed, batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
 import { buildSeed } from "./seed";
@@ -26,7 +27,7 @@ import { REMOTE, supabaseBrowser } from "./supabase/client";
 import { loadRemote, makeRemoteApi, type RemoteState } from "./remote";
 
 const KEY = "consultorio-db-v1";
-const VERSION = 12;
+const VERSION = 13;
 const listeners = new Set<() => void>();
 let cache: Db | null = null;
 
@@ -39,7 +40,7 @@ export function emptyDb(): Db {
     patients: [], events: [], customProcedures: [], prices: {}, plans: [],
     budgets: [], treatments: [], expenses: [], appointments: [],
     installments: [], waitlist: [], recall: {}, recallMonths: {},
-    clinicalNotes: [], anamnesisTemplates: [], anamnesisRecords: [],
+    clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
     laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], timeBlocks: [],
@@ -83,6 +84,8 @@ function migrate(db: Db): Db {
   db.cashMovements ??= []; db.cashReceipts ??= []; db.cashDays ??= []; db.commissionRules ??= []; db.commissionPayouts ??= [];
   // v12: convênios e faturamento. Começam vazios; pacientes antigos seguem como particulares (sem insurerId).
   db.insurers ??= []; db.insurerPrices ??= []; db.billingBatches ??= []; db.billingItems ??= [];
+  // v13: odontograma salvo por paciente. Começa vazio; nada do que já existe é tocado.
+  db.odontograms ??= {};
   db.version = VERSION;
   return db;
 }
@@ -127,14 +130,33 @@ export function useDb(): Db | null {
 let remote: RemoteState = { status: "loading" };
 let started = false;
 const notify = () => listeners.forEach((l) => l());
+let gen = 0;
+let authSub: { unsubscribe: () => void } | null = null;
 async function refreshRemote() {
-  try { remote = await loadRemote(); } catch (e) { remote = { status: "error", message: e instanceof Error ? e.message : "Falha ao carregar." }; }
+  const id = ++gen; // só a carga mais recente vale: resposta antiga não sobrescreve a nova
+  let next: RemoteState;
+  try { next = await loadRemote(); } catch (e) { next = { status: "error", message: e instanceof Error ? e.message : "Falha ao carregar." }; }
+  if (id !== gen) return;
+  remote = next;
   notify();
 }
 function subscribeRemote(l: () => void) {
   listeners.add(l);
-  if (!started) { started = true; void refreshRemote(); }
-  return () => { listeners.delete(l); };
+  if (!started) {
+    started = true;
+    void refreshRemote();
+    // O shell assina o estado também em /entrar (sem sessão): o erro "Sessão expirada" ficava em cache e
+    // aparecia após o login por navegação client-side. Ao entrar, recarrega se ainda não estiver pronto.
+    authSub = supabaseBrowser().auth.onAuthStateChange((evt: string) => {
+      if (evt !== "SIGNED_IN" || remote.status === "ready") return;
+      remote = { status: "loading" }; notify();
+      setTimeout(() => void refreshRemote(), 0); // nunca chamar o Supabase dentro do callback (trava o lock)
+    }).data.subscription;
+  }
+  return () => {
+    listeners.delete(l);
+    if (listeners.size === 0) { authSub?.unsubscribe(); authSub = null; started = false; }
+  };
 }
 const remoteDb = () => (remote.status === "ready" ? remote.db : null);
 const remoteState = () => remote;
@@ -501,6 +523,21 @@ const localApi = {
     async remove(id: string) { commit((db) => { guard(db); db.clinicalNotes = db.clinicalNotes.filter((x) => x.id !== id); }); },
   },
 
+  odontogram: {
+    /** Grava o odontograma do paciente (substitui o anterior) e registra no prontuário, uma nota por dia. */
+    async save(patientId: string, teeth: OdontogramTeeth) {
+      commit((db) => {
+        guard(db);
+        if (!db.patients.some((p) => p.id === patientId)) throw new Error("Paciente não encontrado.");
+        const now = new Date().toISOString(), today = todayISO();
+        db.odontograms[patientId] = { teeth: cleanTeeth(teeth), updatedAt: now };
+        const note = findOdontogramNote(db.clinicalNotes, patientId, today);
+        if (note) note.updatedAt = now;
+        else db.clinicalNotes.push({ id: uid(), patientId, date: today, body: odontogramNoteBody(dateBR(today)), createdAt: now, updatedAt: now });
+      });
+    },
+  },
+
   anamnesis: {
     async saveTemplate(t: { id?: string; name: string; questions: AnamnesisQuestion[] }) {
       commit((db) => {
@@ -578,6 +615,18 @@ const localApi = {
   },
 
   medications: {
+    /** Cria o medicamento ou, se o nome já existir (sem diferenciar maiúsculas), atualiza o padrão dele. */
+    async upsert(m: { name: string; route: Medication["route"]; controlled: boolean; unit?: string; defaultPosology?: string }) {
+      commit((db) => {
+        guard(db);
+        const name = m.name.trim();
+        if (!name) throw new Error("Informe o nome do medicamento.");
+        const fields = { route: m.route, controlled: m.controlled, unit: m.unit?.trim() || undefined, defaultPosology: m.defaultPosology?.trim() || undefined };
+        const cur = db.medications.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+        if (cur) Object.assign(cur, fields);
+        else db.medications.push({ id: uid(), name, ...fields, createdAt: new Date().toISOString() });
+      });
+    },
     async update(id: string, m: { name: string; route: Medication["route"]; controlled: boolean; unit?: string; defaultPosology?: string }) {
       commit((db) => {
         guard(db);
@@ -695,7 +744,9 @@ const localApi = {
       const f = load().patientFiles.find((x) => x.id === id);
       if (!f?.dataUrl) throw new Error("Arquivo não encontrado.");
       // Navegadores bloqueiam abrir data URL em aba nova; um blob: abre.
-      return URL.createObjectURL(await (await fetch(f.dataUrl)).blob());
+      const blobUrl = URL.createObjectURL(await (await fetch(f.dataUrl)).blob());
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000); // libera a memória depois de a aba abrir
+      return blobUrl;
     },
   },
 
@@ -1060,11 +1111,21 @@ const localApi = {
         guard(db);
         if (!db.professionals.some((p) => p.id === r.professionalId)) throw new Error("Dentista não encontrado.");
         const key = r.procedureKey.trim();
-        const ex = db.commissionRules.find((x) => x.professionalId === r.professionalId && x.procedureKey.toLowerCase() === key.toLowerCase());
+        const same = (x: CommissionRule) => x.professionalId === r.professionalId && sameRuleKey(x.procedureKey, key);
+        const ex = db.commissionRules.find(same);
+        // Duplicatas antigas (grafias diferentes da mesma exceção) somem: fica só a primeira.
+        db.commissionRules = db.commissionRules.filter((x) => x === ex || !same(x));
         if (ex) { ex.percent = r.percent; ex.labCostPercent = r.labCostPercent; } else db.commissionRules.push({ ...r, procedureKey: key, id: uid() });
       });
     },
-    async removeRule(id: string) { commit((db) => { guard(db); db.commissionRules = db.commissionRules.filter((x) => x.id !== id); }); },
+    async removeRule(id: string) {
+      commit((db) => {
+        guard(db);
+        const t = db.commissionRules.find((x) => x.id === id);
+        // Remove também as grafias duplicadas da mesma exceção, senão a "removida" continuaria valendo.
+        db.commissionRules = db.commissionRules.filter((x) => x.id !== id && !(t && x.professionalId === t.professionalId && sameRuleKey(x.procedureKey, t.procedureKey)));
+      });
+    },
     /** Paga a comissão: cria o pagamento e a SAÍDA no caixa ligada a ele. Cada recebimento só entra em um pagamento. */
     async payCommission(p: { professionalId: string; periodFrom: string; periodTo: string; paidOn: string; method: CashMethod; items: CommissionPayoutItem[] }) {
       const total = p.items.reduce((s, i) => s + i.amountCents, 0);
@@ -1103,6 +1164,7 @@ const localApi = {
       });
     },
     async adjustAllPrices(percent: number) {
+      if (!Number.isFinite(percent) || percent <= -100 || percent > 1000) throw new Error("Percentual inválido: informe um valor maior que -100% e até 1000%.");
       commit((db) => {
         guard(db);
         for (const k of Object.keys(db.prices)) db.prices[k] = Math.round(db.prices[k] * (1 + percent / 100));
@@ -1194,6 +1256,7 @@ export const api: typeof localApi = remoteApi ? {
   sales: remoteApi.sales,
   prosthesis: remoteApi.prosthesis,
   clinicalNotes: remoteApi.clinicalNotes,
+  odontogram: remoteApi.odontogram,
   prescriptions: remoteApi.prescriptions,
   medications: remoteApi.medications,
   prescriptionTemplates: remoteApi.prescriptionTemplates,

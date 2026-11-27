@@ -2,10 +2,41 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown } from "lucide-react";
+import { Check, CheckCheck, Circle, CircleCheck, Stethoscope, UserX, X } from "lucide-react";
 import type { AppointmentStatus } from "@/lib/types";
-import { STATUS_HINT, STATUS_LABEL, STATUS_ORDER } from "@/lib/agenda";
+import { STATUS_LABEL } from "@/lib/agenda";
 import { cx } from "./ui";
+
+/** Próximo passo do fluxo da recepção: confirmou, chegou, na cadeira, atendido. Atendido/faltou/cancelado não avançam. */
+export const STATUS_NEXT: Partial<Record<AppointmentStatus, AppointmentStatus>> = {
+  to_confirm: "confirmed", confirmed: "waiting", waiting: "in_service", in_service: "done",
+};
+
+/** Rótulo da próxima ação no menu da situação (e para leitor de tela). */
+export const NEXT_ACTION: Partial<Record<AppointmentStatus, string>> = {
+  to_confirm: "Confirmar", confirmed: "Marcou chegada", waiting: "Iniciar atendimento", in_service: "Concluir",
+};
+
+/** Cor do profissional (hex salvo no cadastro); sem cor válida cai no violeta da marca. */
+export const proColor = (c?: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : "var(--brand)");
+
+/** Fundo do bloco: 14% da cor do profissional sobre a folha, para o texto `ink` manter contraste AA nos dois temas. */
+export const proTint = (c?: string) => `color-mix(in srgb, ${proColor(c)} 14%, var(--surface-200))`;
+
+/** Área de toque de 44px sem aumentar o visual (WCAG 2.5.5); só sobrepõe o entorno do botão. */
+const TOUCH = "relative after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2";
+
+/** Marca do fluxo no bloco: a confirmar (círculo), confirmado (✓), chegou (✓✓), na cadeira (estetoscópio: forma distinta, não só cor), atendido (✓ cheio), faltou (pessoa riscada), cancelado (✗). */
+export function StatusCheck({ status, className }: { status: AppointmentStatus; className?: string }) {
+  const c = cx("size-4", className);
+  if (status === "confirmed") return <Check aria-hidden className={cx(c, "text-brand")} strokeWidth={3} />;
+  if (status === "waiting") return <CheckCheck aria-hidden className={cx(c, "text-warning")} strokeWidth={2.5} />;
+  if (status === "in_service") return <Stethoscope aria-hidden className={cx(c, "text-brand")} strokeWidth={2.5} />;
+  if (status === "done") return <CircleCheck aria-hidden className={cx(c, "fill-success text-on-brand")} />;
+  if (status === "no_show") return <UserX aria-hidden className={cx(c, "text-danger")} />;
+  if (status === "cancelled") return <X aria-hidden className={cx(c, "text-ink-muted")} />;
+  return <Circle aria-hidden className={cx(c, "text-ink-muted")} strokeDasharray="3 3" />;
+}
 
 /** Estilo do cartão na grade. Cancelado não aparece na grade (a busca ainda o encontra). */
 export const STATUS_CARD: Record<AppointmentStatus, string> = {
@@ -33,28 +64,40 @@ export function StatusDot({ status, className }: { status: AppointmentStatus; cl
   return <span aria-hidden className={cx("inline-block size-3 shrink-0 rounded-full", STATUS_DOT[status], className)} />;
 }
 
-const MENU_W = 232, ITEM_H = 44;
+const MENU_W = 220, ITEM_H = 44;
 
-/** Botão com bolinha e seta que abre o menu de situação do agendamento. */
-export function StatusMenu({ status, who, onPick, disabled, className }: {
+/** Ações do menu: próxima etapa em destaque, reabrir (se já encerrado), depois Faltou e Cancelar. */
+function statusActions(status: AppointmentStatus) {
+  const next = STATUS_NEXT[status];
+  const list: { to: AppointmentStatus; label: string; main?: boolean }[] = [];
+  if (next) list.push({ to: next, label: NEXT_ACTION[status]!, main: true });
+  if (status === "done" || status === "no_show" || status === "cancelled") list.push({ to: "confirmed", label: "Reabrir como confirmado", main: true });
+  if (status !== "no_show" && status !== "done") list.push({ to: "no_show", label: "Faltou" });
+  if (status !== "cancelled") list.push({ to: "cancelled", label: "Cancelar" });
+  return list;
+}
+
+/** Controle discreto no canto do cartão: mostra o check da situação atual e abre um menu curto com a próxima ação. */
+export function StatusPopover({ status, who, onPick, disabled, className }: {
   status: AppointmentStatus; who: string; onPick: (s: AppointmentStatus) => void; disabled?: boolean; className?: string;
 }) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const open = pos !== null;
+  const actions = statusActions(status);
 
   const close = (refocus = true) => { setPos(null); if (refocus) trigger.current?.focus(); };
   const show = () => {
     const r = trigger.current!.getBoundingClientRect();
-    const h = STATUS_ORDER.length * ITEM_H + 8;
+    const h = actions.length * ITEM_H + 8;
     const top = r.bottom + 4 + h > window.innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
     setPos({ top, left: Math.max(8, Math.min(r.right - MENU_W, window.innerWidth - MENU_W - 8)) });
   };
 
   useEffect(() => {
     if (!open) return;
-    items.current[STATUS_ORDER.indexOf(status)]?.focus();
+    items.current[0]?.focus();
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
       if (!trigger.current?.contains(t) && !items.current.some((i) => i?.contains(t))) setPos(null);
@@ -64,10 +107,10 @@ export function StatusMenu({ status, who, onPick, disabled, className }: {
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", away);
     return () => { document.removeEventListener("pointerdown", onDown); window.removeEventListener("scroll", away, true); window.removeEventListener("resize", away); };
-  }, [open, status]);
+  }, [open]);
 
   const move = (e: React.KeyboardEvent, i: number) => {
-    const n = STATUS_ORDER.length;
+    const n = actions.length;
     const go = (k: number) => { e.preventDefault(); items.current[(k + n) % n]?.focus(); };
     if (e.key === "ArrowDown") go(i + 1);
     else if (e.key === "ArrowUp") go(i - 1);
@@ -80,28 +123,23 @@ export function StatusMenu({ status, who, onPick, disabled, className }: {
   return (
     <>
       <button ref={trigger} type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
-        aria-label={`Situação de ${who}: ${STATUS_LABEL[status]}. Alterar`}
-        title={STATUS_LABEL[status]}
+        aria-label={`Situação de ${who}: ${STATUS_LABEL[status]}. Abrir ações`}
+        title={`${STATUS_LABEL[status]}${NEXT_ACTION[status] ? ` · próxima: ${NEXT_ACTION[status]}` : ""}`}
         onClick={(e) => { e.stopPropagation(); if (open) close(false); else show(); }}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); show(); } }}
-        className={cx("flex items-center justify-center gap-0.5 rounded-sm hover:bg-surface-100/70 disabled:opacity-50", className)}>
-        <StatusDot status={status} />
-        <ChevronDown aria-hidden className="size-3.5 text-ink-muted" />
+        className={cx(TOUCH, "grid size-6 place-items-center rounded-[6px] border border-border-strong bg-surface-200 hover:bg-surface-100 hover:ring-2 hover:ring-brand disabled:opacity-50", open && "ring-2 ring-brand", className)}>
+        <StatusCheck status={status} className="size-3.5" />
       </button>
       {open && createPortal(
-        <div role="menu" aria-label={`Situação de ${who}`} style={{ position: "fixed", top: pos.top, left: pos.left, width: MENU_W }}
+        <div role="menu" aria-label={`Situação de ${who}: ${STATUS_LABEL[status]}`} style={{ position: "fixed", top: pos.top, left: pos.left, width: MENU_W }}
           className="z-[70] rounded-md border border-border-strong bg-surface-200 p-1 shadow-md">
-          {STATUS_ORDER.map((s, i) => (
-            <button key={s} ref={(el) => { items.current[i] = el; }} type="button" role="menuitemradio" aria-checked={s === status}
+          {actions.map((x, i) => (
+            <button key={x.to} ref={(el) => { items.current[i] = el; }} type="button" role="menuitem"
               onKeyDown={(e) => move(e, i)}
-              onClick={() => { close(); if (s !== status) onPick(s); }}
+              onClick={() => { close(); onPick(x.to); }}
               style={{ height: ITEM_H }}
-              className={cx("flex w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-surface-300", s === status && "bg-brand-soft font-semibold")}>
-              <StatusDot status={s} className="size-3.5" />
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm leading-4">{STATUS_LABEL[s]}</span>
-                <span className="block truncate text-[11px] leading-3 text-ink-muted">{STATUS_HINT[s]}</span>
-              </span>
+              className={cx("flex w-full items-center gap-2 rounded-sm px-3 text-left text-sm hover:bg-surface-300", x.main ? "bg-brand-soft font-semibold text-ink" : x.to === "cancelled" ? "text-danger" : "text-ink")}>
+              <StatusCheck status={x.to} className="size-4" />{x.label}
             </button>
           ))}
         </div>, document.body)}

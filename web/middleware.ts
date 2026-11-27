@@ -25,6 +25,7 @@ export async function middleware(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const path = req.nextUrl.pathname;
   if (!user && !PUBLIC.some((p) => path === p || path.startsWith(p + "/"))) {
+    if (path.startsWith("/api/")) return NextResponse.json({ error: "Sessão expirada. Entre de novo." }, { status: 401 });
     const to = req.nextUrl.clone();
     to.pathname = "/entrar";
     to.search = "";

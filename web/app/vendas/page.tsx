@@ -76,8 +76,8 @@ export default function Page() {
               <Stat label="Por dia útil" value={money(goal.perBusinessDayCents)} sub={`${goal.businessDaysLeft} dias úteis`} />
               <Stat label="Dias restantes" value={String(goal.daysLeft)} sub="contando hoje" />
             </div>
-            <div role="progressbar" aria-label="Progresso da meta do mês" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2.5 overflow-hidden rounded-pill bg-surface-300">
-              <div className="h-full rounded-pill bg-brand transition-all duration-300" style={{ width: `${pct}%` }} />
+            <div role="progressbar" aria-label="Progresso da meta do mês" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2.5 overflow-hidden rounded-md bg-surface-300">
+              <div className="h-full rounded-md bg-brand transition-all duration-300" style={{ width: `${pct}%` }} />
             </div>
           </>
         ) : (

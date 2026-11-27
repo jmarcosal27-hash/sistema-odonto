@@ -1,7 +1,7 @@
 "use client";
 
 import { ask } from "./confirm";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Pencil, Pill, Plus, Printer, Trash2 } from "lucide-react";
 import { api, isReadOnly } from "@/lib/store";
@@ -117,6 +117,34 @@ function PrescriptionForm({ db, patientId, rx, onClose }: { db: Db; patientId: s
   const [templateName, setTemplateName] = useState("");
   const [savingTemplate, setSavingTemplate] = useState(false);
   const listId = `meds-${patientId}`;
+  const run = useAction();
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  // Foco no nome do item recém-adicionado (e rola até ele, para não ficar atrás do rodapé).
+  useEffect(() => {
+    if (!focusKey) return;
+    const el = document.querySelector<HTMLInputElement>(`[data-row-name="${focusKey}"]`);
+    el?.focus(); el?.scrollIntoView({ block: "center" });
+    setFocusKey(null);
+  }, [focusKey]);
+  const addRow = () => { const r = emptyRow(); setRows((rs) => [...rs, r]); setFocusKey(r.key); };
+  // Estado do cadastro para o nome digitado: ausente, igual ao padrão atual ou diferente dele.
+  const medState = (r: Row): "new" | "same" | "diff" | null => {
+    const name = r.name.trim();
+    if (!name) return null;
+    const m = db.medications.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!m) return "new";
+    const same = m.route === r.route && m.controlled === r.controlled && (m.unit ?? "") === r.unit.trim() && (m.defaultPosology ?? "") === r.posology.trim();
+    return same ? "same" : "diff";
+  };
+  // Nomes em gravação (chave normalizada): evita clique duplo criando duas linhas e mostra loading no botão.
+  const [savingMeds, setSavingMeds] = useState<Set<string>>(new Set());
+  const saveMed = async (r: Row) => {
+    const k = r.name.trim().toLowerCase();
+    if (savingMeds.has(k)) return;
+    setSavingMeds((s) => new Set(s).add(k));
+    try { await run(() => api.medications.upsert({ name: r.name, route: r.route, controlled: r.controlled, unit: r.unit, defaultPosology: r.posology }), `"${r.name.trim()}" salvo no cadastro.`); }
+    finally { setSavingMeds((s) => { const n = new Set(s); n.delete(k); return n; }); }
+  };
 
   const set = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   // Ao escolher um medicamento já usado pela clínica, completa só o que estiver em branco.
@@ -147,7 +175,10 @@ function PrescriptionForm({ db, patientId, rx, onClose }: { db: Db; patientId: s
 
   return (
     <Modal open wide onClose={onClose} title={rx ? "Editar receita" : "Nova receita"}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={saving} onClick={save}>Salvar</Button></>}>
+      footer={<>
+        {rows.length < 30 ? <Button type="button" variant="secondary" onClick={addRow}><Plus className="size-4" />Adicionar item</Button> : <span />}
+        <div className="flex items-center gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={saving} onClick={save}>Salvar</Button></div>
+      </>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote message={error} />
         <p className="rounded-md bg-warning-soft px-3 py-2 text-sm">{DOCUMENT_NOTICE}</p>
@@ -180,14 +211,14 @@ function PrescriptionForm({ db, patientId, rx, onClose }: { db: Db; patientId: s
                 {rows.length > 1 && <Button type="button" size="sm" variant="ghost" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} aria-label={`Remover item ${n + 1}`}><Trash2 className="size-3.5" />Remover</Button>}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
-                <Field label="Medicamento" className="sm:col-span-3" hint={n === 0 && !db.medications.length ? "Os nomes que você usar aparecem aqui nas próximas receitas." : undefined}
+                <Field label="Medicamento" className="sm:col-span-6" hint={n === 0 && !db.medications.length ? "Digite um nome novo e salve no cadastro com um clique; ele aparece aqui nas próximas receitas." : undefined}
                   error={tried && !r.name.trim() ? "Informe o nome." : undefined}>
-                  {(id, d) => <Input id={id} aria-describedby={d} list={listId} maxLength={120} value={r.name} onChange={(e) => onName(r, e.target.value)} autoComplete="off" />}
+                  {(id, d) => <Input id={id} aria-describedby={d} data-row-name={r.key} list={listId} maxLength={120} value={r.name} onChange={(e) => onName(r, e.target.value)} autoComplete="off" />}
                 </Field>
-                <Field label="Quantidade" className="sm:col-span-1" error={tried && r.quantity !== "" && !(Number(r.quantity) > 0) ? "Maior que zero." : undefined}>
+                <Field label="Quantidade" className="sm:col-span-2" error={tried && r.quantity !== "" && !(Number(r.quantity) > 0) ? "Maior que zero." : undefined}>
                   {(id, d) => <Input id={id} aria-describedby={d} type="number" inputMode="decimal" min="0" step="any" value={r.quantity} onChange={(e) => set(r.key, { quantity: e.target.value })} />}
                 </Field>
-                <Field label="Unidade" className="sm:col-span-2">
+                <Field label="Unidade" className="sm:col-span-4">
                   {(id) => <Input id={id} list="units-list" maxLength={30} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} autoComplete="off" />}
                 </Field>
               </div>
@@ -200,10 +231,16 @@ function PrescriptionForm({ db, patientId, rx, onClose }: { db: Db; patientId: s
                 <Toggle label="Controlado" checked={r.controlled} onChange={(v) => set(r.key, { controlled: v })} />
               </div>
               {r.controlled && <p role="note" className="rounded-md bg-warning-soft px-3 py-2 text-sm">{CONTROLLED_NOTICE}</p>}
+              {(() => {
+                const s = medState(r);
+                const busy = savingMeds.has(r.name.trim().toLowerCase());
+                if (s === "new") return <Button type="button" size="sm" variant="secondary" loading={busy} disabled={busy} onClick={() => void saveMed(r)}><Plus className="size-3.5" />Salvar &quot;{r.name.trim()}&quot; no cadastro</Button>;
+                if (s === "diff") return <Button type="button" size="sm" variant="ghost" loading={busy} disabled={busy} onClick={() => void saveMed(r)}>Atualizar padrão de &quot;{r.name.trim()}&quot;</Button>;
+                return null;
+              })()}
             </li>
           ))}
         </ol>
-        {rows.length < 30 && <Button type="button" variant="secondary" onClick={() => setRows((rs) => [...rs, emptyRow()])}><Plus className="size-4" />Adicionar medicamento</Button>}
 
         <Field label="Observações (opcional)">
           {(id) => <Textarea id={id} rows={3} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />}

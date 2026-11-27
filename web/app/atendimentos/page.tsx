@@ -97,7 +97,7 @@ export default function Page() {
               <li key={t.id} className="grid gap-2 p-4 md:grid-cols-[1fr_auto_auto] md:items-center">
                 <div className="min-w-0">
                   <p className="font-medium truncate">{t.procedureName}</p>
-                  <p className="text-xs text-ink-muted truncate"><Link href={`/pacientes/${t.patientId}`} className="hover:underline">{p?.fullName ?? "—"}</Link> · {dateBR(t.performedAt)}{t.budgetId ? " · do orçamento" : ""}</p>
+                  <p className="text-xs text-ink-muted truncate"><Link href={`/pacientes/${t.patientId}`} className="inline-flex min-h-11 items-center hover:underline">{p?.fullName ?? "—"}</Link> · {dateBR(t.performedAt)}{t.budgetId ? " · do orçamento" : ""}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold tabular-nums">{money(t.priceCents)}</span>

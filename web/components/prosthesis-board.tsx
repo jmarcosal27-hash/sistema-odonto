@@ -79,11 +79,11 @@ export function ProsthesisBoard({ byStage, today, patientName, labName, onOpen, 
               <h2 id={headId} className={cx("flex min-w-0 items-center gap-2 text-sm font-bold", tone.title)}><StageIcon aria-hidden className="size-5 shrink-0" /><span className="truncate">{st.name}</span></h2>
               <span className="flex items-center gap-1.5">
                 {late > 0 && (
-                  <span className="inline-flex h-6 items-center gap-1 rounded-pill bg-danger-soft px-2 text-xs font-semibold text-danger" aria-label={`${late} ${late === 1 ? "atrasado" : "atrasados"}`}>
+                  <span className="inline-flex h-6 items-center gap-1 rounded-md bg-danger-soft px-2 text-xs font-semibold text-danger" aria-label={`${late} ${late === 1 ? "atrasado" : "atrasados"}`}>
                     <TriangleAlert aria-hidden className="size-3.5" />{late}
                   </span>
                 )}
-                <span className="grid h-6 min-w-6 place-items-center rounded-pill bg-surface-100 px-2 text-xs font-semibold" aria-label={`${cards.length} ${cards.length === 1 ? "serviço" : "serviços"}`}>{cards.length}</span>
+                <span className="grid h-6 min-w-6 place-items-center rounded-md bg-surface-100 px-2 text-xs font-semibold" aria-label={`${cards.length} ${cards.length === 1 ? "serviço" : "serviços"}`}>{cards.length}</span>
               </span>
             </header>
             {cards.length === 0 ? (

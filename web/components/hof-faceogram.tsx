@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Eraser, Maximize2, Minimize2, MousePointer2, MoveUpRight, Minus, CircleDot, Undo2, Trash2 } from "lucide-react";
 import type { HofFace, HofShape } from "@/lib/types";
 import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_REGIONS_BY_FACE, HOF_VIEW, hofFaceSrc } from "@/lib/hof";
 import { uid } from "@/lib/format";
-import { Segmented, cx } from "./ui";
+import { Segmented, cx, lockBodyScroll } from "./ui";
 
 type Tool = "select" | "point" | "arrow" | "line" | "erase";
 type Pt = [number, number];
@@ -200,24 +201,38 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
   const [color, setColor] = useState<string>(HOF_COLORS[0].id);
   const [full, setFull] = useState(false);
 
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!full) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
-    window.addEventListener("keydown", k);
-    document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ""; };
+    const prev = document.activeElement as HTMLElement | null;
+    const box = boxRef.current;
+    box?.querySelector<HTMLElement>("button")?.focus();
+    // Captura na window + stopPropagation: Esc/Tab não chegam a um Modal que esteja por baixo.
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); setFull(false); return; }
+      if (e.key !== "Tab" || !box) return;
+      const f = Array.from(box.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"));
+      if (!f.length) return;
+      const a = f[0], z = f[f.length - 1];
+      if (!box.contains(document.activeElement)) { e.preventDefault(); a.focus(); }
+      else if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+    };
+    window.addEventListener("keydown", k, true);
+    const unlock = lockBodyScroll();
+    return () => { window.removeEventListener("keydown", k, true); unlock(); prev?.focus(); };
   }, [full]);
 
   const pickColor = (c: string) => { setColor(c); if (picked) onShapes(shapes.map((s) => (s.id === picked ? { ...s, color: c } : s))); };
   const del = (id?: string) => { if (!id) return; onShapes(shapes.filter((s) => s.id !== id)); setPicked(undefined); };
 
-  return (
-    <div className={cx(full ? "fixed inset-0 z-50 overflow-y-auto bg-surface-200 p-4" : "space-y-3")} {...(full ? { role: "dialog", "aria-modal": true, "aria-label": "Faceograma em tela cheia" } : {})}>
+  const content = (
+    <div ref={boxRef} className={cx(full ? "fixed inset-0 z-[60] overflow-y-auto bg-surface-200 p-4" : "space-y-3")} {...(full ? { role: "dialog", "aria-modal": true, "aria-label": "Faceograma em tela cheia" } : {})}>
       <div className={cx("flex flex-wrap items-center gap-2", full && "mb-3")}>
         <Segmented size="sm" label="Rosto" value={face} onChange={onFace} options={HOF_FACES.map((f) => ({ value: f.id, label: f.label }))} />
         <Segmented size="sm" label="Modo" value={mode} onChange={setMode} options={[{ value: "regions", label: "Regiões" }, { value: "draw", label: "Desenhar" }]} />
         <button type="button" onClick={() => setFull(!full)} aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
-          className="ml-auto grid size-10 place-items-center rounded-pill border border-border-strong hover:bg-surface-300">
+          className="ml-auto grid size-11 place-items-center rounded-pill border border-border-strong hover:bg-surface-300">
           {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
         </button>
       </div>
@@ -226,14 +241,14 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
         <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Ferramentas de desenho">
           {TOOLS.map(({ id, label, Icon }) => (
             <button key={id} type="button" aria-label={label} aria-pressed={tool === id} title={label} onClick={() => setTool(id)}
-              className={cx("inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm", tool === id ? "border-ink bg-surface-300 font-semibold" : "border-border-strong hover:bg-surface-300")}>
+              className={cx("inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm", tool === id ? "border-ink bg-surface-300 font-semibold" : "border-border-strong hover:bg-surface-300")}>
               <Icon className="size-4" aria-hidden /><span className="hidden sm:inline">{label}</span>
             </button>
           ))}
           <button type="button" aria-label="Desfazer última marcação" disabled={!shapes.length} onClick={() => del(shapes.at(-1)?.id)}
-            className="grid size-10 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Undo2 className="size-4" /></button>
+            className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Undo2 className="size-4" /></button>
           <button type="button" aria-label="Excluir marcação selecionada" disabled={!picked} onClick={() => del(picked)}
-            className="grid size-10 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Trash2 className="size-4" /></button>
+            className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Trash2 className="size-4" /></button>
         </div>
       )}
 
@@ -242,7 +257,7 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
           <span className="text-xs font-semibold text-ink-muted">Cor</span>
           {HOF_COLORS.map((c) => (
             <button key={c.id} type="button" aria-label={c.label} aria-pressed={color === c.id} title={c.label} onClick={() => pickColor(c.id)}
-              className={cx("grid size-8 place-items-center rounded-pill border", color === c.id ? "border-ink ring-2 ring-ink/30" : "border-border-strong")}>
+              className={cx("grid size-11 place-items-center rounded-pill border", color === c.id ? "border-ink ring-2 ring-ink/30" : "border-border-strong")}>
               <span className="size-4 rounded-pill border border-black/20" style={{ background: c.id }} />
             </button>
           ))}
@@ -264,11 +279,13 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
             const on = regions.includes(r.id);
             return (
               <button key={r.id} type="button" aria-pressed={on} onClick={() => onToggleRegion(r.id)}
-                className={cx("h-10 rounded-pill border px-3 text-sm", on ? "border-brand bg-brand-soft font-semibold" : "border-border-strong hover:bg-surface-300")}>{r.label}</button>
+                className={cx("h-11 rounded-pill border px-3 text-sm", on ? "border-brand bg-brand-soft font-semibold" : "border-border-strong hover:bg-surface-300")}>{r.label}</button>
             );
           })}
         </div>
       </fieldset>
     </div>
   );
+  // Portal no body: a tela cheia não fica presa a ancestral com transform/overflow.
+  return full ? createPortal(content, document.body) : content;
 }

@@ -28,7 +28,7 @@ export default function Page() {
   const [sort, setSort] = useState<"recent" | "az">("recent");
   const [archived, setArchived] = useState(false);
   const [form, setForm] = useState(false);
-  // "/pacientes?novo=1" (atalho do Início) já abre o cadastro.
+  // "/pacientes?novo=1" (atalho antigo da tela inicial) já abre o cadastro.
   useEffect(() => { if (new URLSearchParams(window.location.search).has("novo")) setForm(true); }, []);
   const file = useRef<HTMLInputElement>(null);
   useHotkeys({ n: () => setForm(true) });

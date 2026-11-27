@@ -29,18 +29,23 @@ function Account() {
 
   const buy = async () => {
     setBuying(true);
-    const r = await fetch("/api/stripe/checkout", { method: "POST" });
-    const j = await r.json().catch(() => ({}));
-    if (j.url) window.location.href = j.url;
-    else { toast(j.error ?? "Não foi possível abrir o pagamento.", "error"); setBuying(false); }
+    try {
+      const r = await fetch("/api/stripe/checkout", { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (j.url) { window.location.href = j.url; return; }
+      toast(j.error ?? "Não foi possível abrir o pagamento.", "error");
+    } catch {
+      toast("Sem conexão. Verifique a internet e tente de novo.", "error");
+    }
+    setBuying(false);
   };
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <nav aria-label="Ajustes" className="flex justify-center">
-        <ul className="inline-flex rounded-pill bg-surface-300 p-1 gap-1">
-          <li><Link href="/ajustes" className="inline-flex h-8 items-center rounded-pill px-4 text-sm font-semibold text-ink-muted">Ajustes</Link></li>
-          <li><Link href="/ajustes/conta" aria-current="page" className="inline-flex h-8 items-center rounded-pill bg-surface-200 px-4 text-sm font-semibold shadow-sm">Assinatura</Link></li>
+        <ul className="inline-flex rounded-md bg-surface-300 p-1 gap-1">
+          <li><Link href="/ajustes" className="inline-flex min-h-11 items-center rounded-md px-4 text-sm font-semibold text-ink-muted">Ajustes</Link></li>
+          <li><Link href="/ajustes/conta" aria-current="page" className="inline-flex min-h-11 items-center rounded-md bg-surface-200 px-4 text-sm font-semibold shadow-sm">Assinatura</Link></li>
         </ul>
       </nav>
 

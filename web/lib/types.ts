@@ -240,6 +240,11 @@ export interface Access {
   email: string;
 }
 
+/** Condições marcadas por dente (número FDI). Dente sem marcação não aparece. */
+export type OdontogramTeeth = Record<number, ToothCondition[]>;
+/** Odontograma salvo de um paciente (um por paciente; o histórico fica nas notas de evolução). */
+export interface OdontogramRecord { teeth: OdontogramTeeth; updatedAt: string }
+
 /** Nota de evolução clínica: o que foi feito ou observado numa consulta. */
 export interface ClinicalNote {
   id: string;
@@ -515,6 +520,9 @@ export interface Db {
   recall: Record<string, RecallState>; // por paciente
   recallMonths: Record<string, number>; // por procedimento; padrão 6
   clinicalNotes: ClinicalNote[];
+  odontograms: Record<string, OdontogramRecord>; // por paciente
+  /** Tabela odontograms ausente no banco (migration pendente): a tela desabilita o salvamento. */
+  odontogramsUnavailable?: boolean;
   anamnesisTemplates: AnamnesisTemplate[];
   anamnesisRecords: AnamnesisRecord[];
   medications: Medication[];

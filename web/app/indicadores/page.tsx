@@ -16,7 +16,7 @@ function Metric({ label, value, hint, help, tone }: { label: string; value: stri
   return (
     <div className="rounded-lg border border-border bg-surface-200 px-4 pb-4 pt-3.5 min-w-0">
       <p className="flex items-center justify-between gap-2 text-[13px] font-medium text-ink-muted">
-        {label}<button type="button" aria-expanded={open} aria-label={`O que é ${label}?`} title={help} onClick={() => setOpen(!open)} className="-m-2 grid size-8 place-items-center rounded-pill hover:bg-surface-300"><CircleHelp aria-hidden className="size-3.5" /></button>
+        {label}<button type="button" aria-expanded={open} aria-label={`O que é ${label}?`} title={help} onClick={() => setOpen(!open)} className="-m-2 grid size-8 place-items-center rounded-md hover:bg-surface-300"><CircleHelp aria-hidden className="size-3.5" /></button>
       </p>
       <p className={`mt-1 whitespace-nowrap text-lg leading-7 sm:text-2xl sm:leading-8 font-semibold tracking-[-0.02em] tabular-nums ${tone === "danger" ? "text-danger" : tone === "success" ? "text-success" : ""}`}>{value}</p>
       {hint && <p className="text-xs text-ink-muted">{hint}</p>}
@@ -99,7 +99,7 @@ export default function Page() {
           )}
         </Card>
         <Card className="space-y-3">
-          <div className="flex items-center justify-between"><h2 className="font-semibold">Retenção</h2><span className="rounded-pill bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success">oportunidade</span></div>
+          <div className="flex items-center justify-between"><h2 className="font-semibold">Retenção</h2><span className="rounded-md bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success">oportunidade</span></div>
           <p className="text-xs text-ink-muted">Pacientes que deveriam voltar e ainda não têm consulta.</p>
           <Link href="/agenda/retornos" className="block rounded-md bg-surface-300 p-3 hover:brightness-95"><span className="text-[22px] font-bold">{recallDue}</span> <span className="text-sm">retornos para chamar</span></Link>
           <Link href="/pacientes" className="block rounded-md bg-surface-300 p-3 hover:brightness-95"><span className="text-[22px] font-bold">{away}</span> <span className="text-sm">sem visita há 6+ meses</span></Link>

@@ -19,14 +19,15 @@ import type {
 } from "./types";
 import { MAX_COMMENT } from "./types";
 import { supabaseBrowser } from "./supabase/client";
-import { todayISO } from "./format";
+import { dateBR, todayISO } from "./format";
+import { cleanTeeth, ODONTOGRAM_NOTE_PREFIX, odontogramNoteBody } from "./odontogram";
 import { hasUnanswered } from "./catalog";
 import { normalizeJob, normalizeLab, type JobInput } from "./prosthesis";
 import { checkHofItem } from "./hof";
-import { checkMovement, checkRule } from "./cash";
+import { checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
-import type { BillingBatch, BillingItem, Insurer, InsurerPrice } from "./types";
+import type { BillingBatch, BillingItem, Insurer, InsurerPrice, OdontogramTeeth } from "./types";
 import { MAX_BLOCK_DAYS, prepareAppointment, toMin } from "./agenda";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
@@ -97,7 +98,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser()): Promis
     throw e;
   });
 
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR] =
+  let odoMissing = false;
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -121,6 +123,11 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser()): Promis
       // Convênios e faturamento (migration 20261116000007); se ainda não aplicada, as listas vêm vazias.
       optional("insurers", [["name", true], ["id", true]]), optional("insurer_prices", [["procedure_name", true], ["id", true]]),
       optional("billing_batches", [["year", false], ["month", false], ["id", true]]), optional("billing_items", [["performed_on", true], ["id", true]]),
+      // Odontograma salvo (migration 20261126000001); se ainda não aplicada, vem vazio e salvar avisa o erro.
+      by("odontograms", [["id", true]]).catch((e: { code?: string; raw?: string }) => {
+        if (isMissingTable(e)) { odoMissing = true; return [] as Row[]; }
+        throw e;
+      }),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -243,6 +250,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser()): Promis
       id: r.id as string, patientId: r.patient_id as string, treatmentId: s(r.treatment_id), date: r.note_date as string,
       body: r.body as string, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
     })),
+    odontograms: Object.fromEntries((odoR as Row[]).map((r) => [r.patient_id as string, { teeth: (r.teeth as OdontogramTeeth) ?? {}, updatedAt: r.updated_at as string }])),
+    odontogramsUnavailable: odoMissing,
     anamnesisTemplates: (anaTemplates as Row[]).map((r): AnamnesisTemplate => ({
       id: r.id as string, name: r.name as string, questions: r.questions as AnamnesisQuestion[], createdAt: r.created_at as string,
     })),
@@ -640,10 +649,29 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
       }),
       saveRule: (r: Omit<CommissionRule, "id">) => run(async () => {
         const bad = checkRule(r); if (bad) throw new Error(bad);
-        await q(ctx().sb.from("commission_rules").upsert({ clinic_id: ctx().session.clinicId, professional_id: r.professionalId, procedure_key: r.procedureKey.trim(), percent: r.percent, lab_cost_percent: r.labCostPercent },
-          { onConflict: "clinic_id,professional_id,procedure_key" }));
+        const { sb, session } = ctx();
+        const key = r.procedureKey.trim();
+        // Chave comparada sem maiúsculas/acento: reaproveita a regra existente (e apaga duplicatas antigas) em vez de criar outra.
+        const mine = ((await q(sb.from("commission_rules").select("id,procedure_key").eq("professional_id", r.professionalId))) ?? []) as { id: string; procedure_key: string }[];
+        const same = mine.filter((x) => sameRuleKey(x.procedure_key, key));
+        const values = { percent: r.percent, lab_cost_percent: r.labCostPercent };
+        if (same.length) {
+          const rows = await q(sb.from("commission_rules").update(values).eq("id", same[0].id).select("id"));
+          if (!rows?.length) throw new Error(NO_ROWS);
+          if (same.length > 1) await q(sb.from("commission_rules").delete().in("id", same.slice(1).map((x) => x.id)));
+        } else {
+          await q(sb.from("commission_rules").upsert({ clinic_id: session.clinicId, professional_id: r.professionalId, procedure_key: key, ...values }, { onConflict: "clinic_id,professional_id,procedure_key" }));
+        }
       }),
-      removeRule: (id: string) => run(async () => { await q(ctx().sb.from("commission_rules").delete().eq("id", id)); }),
+      removeRule: (id: string) => run(async () => {
+        const { sb } = ctx();
+        const t = (await q(sb.from("commission_rules").select("professional_id,procedure_key").eq("id", id).limit(1)))?.[0] as { professional_id: string; procedure_key: string } | undefined;
+        if (!t) { await q(sb.from("commission_rules").delete().eq("id", id)); return; }
+        // Apaga também as grafias duplicadas da mesma exceção, senão a "removida" continuaria valendo.
+        const mine = ((await q(sb.from("commission_rules").select("id,procedure_key").eq("professional_id", t.professional_id))) ?? []) as { id: string; procedure_key: string }[];
+        const ids = mine.filter((x) => x.id === id || sameRuleKey(x.procedure_key, t.procedure_key)).map((x) => x.id);
+        await q(sb.from("commission_rules").delete().in("id", ids.length ? ids : [id]));
+      }),
       // Uma transação no banco (RPC pay_commission): pagamento, itens e saída do caixa entram juntos ou nada entra.
       // Os itens têm índice único: um recebimento nunca entra em dois pagamentos.
       payCommission: (p: { professionalId: string; periodFrom: string; periodTo: string; paidOn: string; method: CashMethod; items: CommissionPayoutItem[] }) => run(async () => {
@@ -762,6 +790,19 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
       remove: (id: string) => run(async () => { await q(ctx().sb.from("clinical_notes").delete().eq("id", id)); }),
     },
 
+    odontogram: {
+      save: (patientId: string, teeth: OdontogramTeeth) => run(async () => {
+        const { sb, session } = ctx();
+        const now = new Date().toISOString(), today = todayISO();
+        await q(sb.from("odontograms").upsert({ clinic_id: session.clinicId, patient_id: patientId, teeth: cleanTeeth(teeth), updated_at: now }, { onConflict: "patient_id" }));
+        // Histórico: uma nota por paciente por dia. Consulta fresca ao banco (o db local pode estar velho).
+        // shortcut: sem constraint única no banco, dois salvamentos simultâneos de abas diferentes ainda podem duplicar; a tela já serializa os da mesma aba.
+        const found = await q(sb.from("clinical_notes").select("id").eq("patient_id", patientId).eq("note_date", today).like("body", `${ODONTOGRAM_NOTE_PREFIX}%`).limit(1)) as Row[];
+        if (found[0]) await q(sb.from("clinical_notes").update({ updated_at: now }).eq("id", found[0].id as string));
+        else await q(sb.from("clinical_notes").insert({ clinic_id: session.clinicId, patient_id: patientId, note_date: today, body: odontogramNoteBody(dateBR(today)) }));
+      }),
+    },
+
     anamnesis: {
       saveTemplate: (t: { id?: string; name: string; questions: AnamnesisQuestion[] }) => run(async () => {
         const { sb, session } = ctx();
@@ -807,6 +848,19 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
     },
 
     medications: {
+      upsert: (m: { name: string; route: Medication["route"]; controlled: boolean; unit?: string; defaultPosology?: string }) => run(async () => {
+        const { sb, session } = ctx();
+        const name = m.name.trim();
+        if (!name) throw new Error("Informe o nome do medicamento.");
+        const fields = { route: m.route, controlled: m.controlled, unit: m.unit?.trim() || null, default_posology: m.defaultPosology?.trim() || null };
+        // Consulta o banco (o cache local pode estar velho); ilike sem curingas = igual sem diferenciar maiúsculas, como no modo demo.
+        const found = await q(sb.from("medications").select("id").ilike("name", name.replace(/[\\%_]/g, "\\$&")).limit(1));
+        const cur = found?.[0] as { id: string } | undefined;
+        if (cur) {
+          const rows = await q(sb.from("medications").update(fields).eq("id", cur.id).select("id"));
+          if (!rows?.length) throw new Error(NO_ROWS);
+        } else await q(sb.from("medications").insert({ clinic_id: session.clinicId, name, ...fields }));
+      }),
       update: (id: string, m: { name: string; route: Medication["route"]; controlled: boolean; unit?: string; defaultPosology?: string }) => run(async () => {
         const name = m.name.trim();
         if (!name) throw new Error("Informe o nome do medicamento.");
@@ -922,6 +976,7 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         await q(sb.from("procedure_settings").upsert({ clinic_id: session.clinicId, procedure_id: procedureId, recall_months: months ?? null, price_cents: db.prices[procedureId] ?? null }));
       }),
       adjustAllPrices: (percent: number) => run(async () => {
+        if (!Number.isFinite(percent) || percent <= -100 || percent > 1000) throw new Error("Percentual inválido: informe um valor maior que -100% e até 1000%.");
         const { sb, session, db } = ctx();
         const rows = Object.entries(db.prices).map(([id, cents]) => ({ clinic_id: session.clinicId, procedure_id: id, price_cents: Math.round(cents * (1 + percent / 100)), recall_months: db.recallMonths[id] ?? null }));
         if (rows.length) await q(sb.from("procedure_settings").upsert(rows));

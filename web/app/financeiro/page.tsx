@@ -66,7 +66,7 @@ function Finance() {
       <div className="flex flex-wrap items-center gap-2">
         <Segmented label="Seção" value={tab} onChange={setTab} options={[
           { value: "overview", label: "Visão do mês" },
-          { value: "receivable", label: <>A receber{late.length ? <span className="ml-1.5 rounded-pill bg-danger px-1.5 text-[11px] text-on-brand">{late.length}</span> : null}</> },
+          { value: "receivable", label: <>A receber{late.length ? <span className="ml-1.5 rounded-md bg-danger px-1.5 text-[11px] text-on-brand">{late.length}</span> : null}</> },
           { value: "expenses", label: "Despesas" },
         ]} />
         {tab !== "receivable" && <>
@@ -128,7 +128,7 @@ function Finance() {
                 {byCat.map(([c, v]) => (
                   <li key={c}>
                     <div className="flex justify-between text-sm"><span>{c}</span><span className="tabular-nums font-semibold">{money(v)}</span></div>
-                    <div className="mt-1 h-2 rounded-pill bg-surface-300"><div className="h-2 rounded-pill bg-ink-muted" style={{ width: `${(v / s.spent) * 100}%` }} /></div>
+                    <div className="mt-1 h-2 rounded-md bg-surface-300"><div className="h-2 rounded-md bg-ink-muted" style={{ width: `${(v / s.spent) * 100}%` }} /></div>
                   </li>
                 ))}
               </ul>
@@ -153,13 +153,13 @@ function Finance() {
                 return (
                   <li key={i.id} className="flex flex-wrap items-center gap-3 p-4">
                     <div className="flex-1 min-w-48">
-                      <Link href={`/pacientes/${i.patientId}`} className="font-semibold hover:underline">{p?.fullName ?? "—"}</Link>
+                      <Link href={`/pacientes/${i.patientId}`} className="inline-flex min-h-11 items-center font-semibold hover:underline">{p?.fullName ?? "—"}</Link>
                       <p className="text-xs text-ink-muted">Parcela {i.number}/{i.of} · {i.paidAt ? `paga em ${dateBR(i.paidAt)}` : `vence ${dateBR(i.dueDate)}`}{i.method ? ` · ${PAYMENT_METHODS.find((m) => m.id === i.method)?.label}` : ""}</p>
                     </div>
                     <span className="font-bold tabular-nums">{money(i.amountCents)}</span>
                     {isLate && <Badge tone="danger">Vencida</Badge>}
                     {!i.paidAt ? <>
-                      {isLate && p?.phone && <a href={whatsappLink(p.phone, `Olá, ${p.fullName.split(" ")[0]}! Passando para lembrar da parcela ${i.number}/${i.of} de ${money(i.amountCents)}, que venceu em ${dateBR(i.dueDate)}. Qualquer dúvida, é só chamar.`)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-md bg-success-soft px-3 text-xs font-semibold"><MessageCircle className="size-4" />Lembrar</a>}
+                      {isLate && p?.phone && <a href={whatsappLink(p.phone, `Olá, ${p.fullName.split(" ")[0]}! Passando para lembrar da parcela ${i.number}/${i.of} de ${money(i.amountCents)}, que venceu em ${dateBR(i.dueDate)}. Qualquer dúvida, é só chamar.`)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-success-soft px-3 text-xs font-semibold"><MessageCircle className="size-4" />Lembrar</a>}
                       <Button size="sm" onClick={() => setPaying(i)}>Receber</Button>
                     </> : <Button size="sm" variant="ghost" onClick={() => void ask({ title: "Desfazer o recebimento?", body: "A parcela volta para a lista de contas a receber.", confirmLabel: "Desfazer recebimento" }).then((ok) => { if (ok) void run(() => api.installments.unpay(i.id)); })}>Desfazer</Button>}
                   </li>
@@ -192,7 +192,7 @@ function Finance() {
                     <span className="tabular-nums font-semibold">− {money(e.amountCents)}</span>
                     {paid ? <Badge tone="success">Paga</Badge> : isLate ? <Badge tone="danger">Atrasada</Badge> : <Badge tone="warning">A pagar</Badge>}
                     <Button size="sm" variant={paid ? "ghost" : "secondary"} onClick={() => run(() => api.expenses.setPaid(e.id, !paid))}>{paid ? "Marcar a pagar" : "Paguei"}</Button>
-                    <button type="button" aria-label={`Apagar despesa ${e.category}`} onClick={() => void ask({ title: "Apagar esta despesa?", body: "Ela sai do financeiro e dos indicadores do mês.", confirmLabel: "Apagar", danger: true }).then((ok) => { if (ok) void run(() => api.expenses.remove(e.id), "Despesa apagada."); })} className="rounded-pill p-2 text-ink-muted hover:text-danger"><Trash2 className="size-4" /></button>
+                    <button type="button" aria-label={`Apagar despesa ${e.category}`} onClick={() => void ask({ title: "Apagar esta despesa?", body: "Ela sai do financeiro e dos indicadores do mês.", confirmLabel: "Apagar", danger: true }).then((ok) => { if (ok) void run(() => api.expenses.remove(e.id), "Despesa apagada."); })} className="rounded-md p-2 text-ink-muted hover:text-danger"><Trash2 className="size-4" /></button>
                   </li>
                 );
               })}
@@ -211,9 +211,10 @@ function PayInstallment({ installment, onClose }: { installment: Installment; on
   const run = useAction();
   const [method, setMethod] = useState<PaymentMethod>(installment.method ?? "pix");
   const [date, setDate] = useState(todayISO());
+  const [busy, setBusy] = useState(false);
   return (
     <Modal open onClose={onClose} title={`Receber parcela ${installment.number}/${installment.of}`} subtitle={money(installment.amountCents)}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { await run(() => api.installments.pay(installment.id, method, date), "Parcela recebida."); onClose(); }}>Confirmar recebimento</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button disabled={busy} onClick={async () => { setBusy(true); const ok = await run(() => api.installments.pay(installment.id, method, date).then(() => true), "Parcela recebida."); setBusy(false); if (ok) onClose(); }}>Confirmar recebimento</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Forma">{(id) => <Select id={id} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>{PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>}</Field>
         <Field label="Data">{(id) => <Input id={id} type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />}</Field>

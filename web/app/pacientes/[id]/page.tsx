@@ -11,7 +11,7 @@ import { Avatar, Badge, Button, Card, Empty, Kpi, PageSkeleton, Segmented, Toggl
 import { PatientForm } from "@/components/patient-form";
 import { AppointmentForm } from "@/components/appointment-form";
 import { TreatmentForm } from "@/components/treatment-form";
-import { useToast } from "@/components/toast";
+import { useToast, useAction } from "@/components/toast";
 import { rememberPatient } from "@/lib/recent";
 import { useHotkeys } from "@/lib/hotkeys";
 import { useRouter } from "next/navigation";
@@ -31,6 +31,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const [treat, setTreat] = useState(false);
   const [tab, setTab] = useState<Tab>("resumo");
   const toast = useToast();
+  const run = useAction();
   const router = useRouter();
   useHotkeys({ a: () => setSchedule(true), p: () => router.push(`/plano?paciente=${id}`) }, !!db);
   const exists = !!db?.patients.some((x) => x.id === id);
@@ -116,7 +117,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           </>}
           {tab === "clinico" && <>
           <Card className="flex flex-wrap items-center justify-between gap-3">
-            <div><h3 className="font-semibold">Odontograma e plano</h3><p className="text-sm text-ink-muted">Marque dentes, procedimentos e gere o orçamento.</p></div>
+            <div><h3 className="font-semibold">Odontograma e plano</h3><p className="text-sm text-ink-muted">Marque dentes, procedimentos e gere o orçamento.{db.odontograms?.[p.id] && <> Odontograma atualizado em {dateBR(db.odontograms[p.id].updatedAt)}.</>}</p></div>
             <Link href={`/plano?paciente=${p.id}`} className="inline-flex h-10 items-center gap-2 rounded-md border border-border-strong/70 bg-surface-100 px-4 text-sm font-semibold transition-colors duration-150 hover:bg-surface-300"><Stethoscope className="size-4" />Abrir odontograma</Link>
           </Card>
           <Anamnesis db={db} patientId={p.id} />
@@ -158,7 +159,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
                   <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                     <span className="min-w-0"><span className="font-medium">{t.procedureName}</span><span className="text-ink-muted"> · {dateBR(t.performedAt)}</span></span>
                     <span className="flex items-center gap-2"><span className="tabular-nums">{money(t.priceCents)}</span>
-                      {t.paymentStatus === "received" ? <Badge tone="success">Recebido</Badge> : t.paymentStatus === "budget" ? <Badge>Cobrado no orçamento</Badge> : <button type="button" onClick={() => api.treatments.update(t.id, { paymentStatus: "received" })} className="text-xs font-semibold text-brand">Marcar recebido</button>}
+                      {t.paymentStatus === "received" ? <Badge tone="success">Recebido</Badge> : t.paymentStatus === "budget" ? <Badge>Cobrado no orçamento</Badge> : <button type="button" onClick={() => void run(() => api.treatments.update(t.id, { paymentStatus: "received" }), "Pagamento registrado.")} className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-brand">Marcar recebido</button>}
                     </span>
                   </li>
                 ))}
@@ -175,7 +176,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
                     <span>{i.number}/{i.of} · vence {dateBR(i.dueDate)}{i.method ? ` · ${PAYMENT_METHODS.find((m) => m.id === i.method)?.label}` : ""}</span>
                     <span className="flex items-center gap-2"><span className="tabular-nums font-semibold">{money(i.amountCents)}</span>
                       {i.paidAt ? <Badge tone="success">Paga</Badge> : i.dueDate < todayISO() ? <Badge tone="danger">Vencida</Badge> : <Badge tone="warning">Em aberto</Badge>}
-                      {!i.paidAt && <button type="button" onClick={() => api.installments.pay(i.id).then(() => toast("Parcela recebida."), (e) => toast(e.message, "error"))} className="text-xs font-semibold text-brand">Receber</button>}
+                      {!i.paidAt && <button type="button" onClick={() => api.installments.pay(i.id).then(() => toast("Parcela recebida."), (e) => toast(e.message, "error"))} className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-brand">Receber</button>}
                     </span>
                   </li>
                 ))}

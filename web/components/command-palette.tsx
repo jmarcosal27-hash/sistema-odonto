@@ -6,12 +6,12 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, CalendarPlus, Search, UserPlus, UserRound, CircleHelp, History } from "lucide-react";
 import { FAQ } from "./help-modal";
 import { useDb } from "@/lib/store";
-import { cx } from "./ui";
+import { cx, lockBodyScroll } from "./ui";
 
 type Item = { id: string; label: string; hint?: string; href: string; icon: typeof Search; group: string };
 
 const PAGES: [string, string][] = [
-  ["Início", "/"], ["Agenda", "/agenda"], ["Confirmar consultas", "/agenda/confirmar"], ["Retornos", "/agenda/retornos"], ["Lista de espera", "/agenda/espera"],
+  ["Agenda", "/agenda"], ["Confirmar consultas", "/agenda/confirmar"], ["Retornos", "/agenda/retornos"], ["Lista de espera", "/agenda/espera"],
   ["Pacientes", "/pacientes"], ["Plano de tratamento", "/plano"], ["Orçamentos", "/orcamentos"], ["Atendimentos", "/atendimentos"],
   ["Vendas", "/vendas"], ["Financeiro", "/financeiro"], ["Caixa", "/caixa"], ["Convênios", "/convenios"],
   ["Controle de prótese", "/protese"], ["Indicadores", "/indicadores"], ["Tabela de preços", "/tabela"], ["Ajustes", "/ajustes"],
@@ -27,7 +27,14 @@ export function CommandPalette({ open, onClose, onHelp }: { open: boolean; onClo
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { if (open) { setQ(""); setSel(0); requestAnimationFrame(() => input.current?.focus()); } }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setQ(""); setSel(0);
+    const prev = document.activeElement as HTMLElement | null;
+    requestAnimationFrame(() => input.current?.focus());
+    const unlock = lockBodyScroll();
+    return () => { unlock(); prev?.focus(); };
+  }, [open]);
 
   const items = useMemo<Item[]>(() => {
     const n = norm(q.trim());
@@ -66,7 +73,7 @@ export function CommandPalette({ open, onClose, onHelp }: { open: boolean; onClo
         <div className="flex items-center gap-3 border-b border-border px-4">
           <Search aria-hidden className="size-5 shrink-0 text-ink-muted" />
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
-            role="combobox" aria-expanded aria-controls="busca-lista" aria-activedescendant={items[sel] ? `busca-${items[sel].id}` : undefined}
+            role="combobox" aria-expanded={items.length > 0} aria-controls="busca-lista" aria-activedescendant={items[sel] ? `busca-${items[sel].id}` : undefined}
             placeholder="Paciente (nome, telefone ou CPF), tela ou ação" aria-label="Buscar paciente, tela ou ação"
             className="h-14 flex-1 bg-transparent text-base text-ink !outline-none focus-visible:!outline-none placeholder:text-ink-muted" />
           <kbd className="hidden sm:inline rounded-sm border border-border px-1.5 py-0.5 text-[11px] text-ink-muted">Esc</kbd>

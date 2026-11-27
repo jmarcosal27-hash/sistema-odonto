@@ -1,13 +1,13 @@
 "use client";
 
 import { ask } from "@/components/confirm";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Trash2, Plus } from "lucide-react";
 import { useDb, api, planTotal, itemTotal, activePatients, PAYMENT_METHODS, regionLabel } from "@/lib/store";
 import { ADULT_LOWER, ADULT_UPPER, CHILD_LOWER, CHILD_UPPER, PHASES } from "@/lib/catalog";
 import { money, parseMoney, age, dateBR, plural } from "@/lib/format";
-import type { PlanItem, ToothCondition, Phase, PaymentMethod, HofFace, HofShape } from "@/lib/types";
+import type { PlanItem, OdontogramTeeth, Phase, PaymentMethod, HofFace, HofShape } from "@/lib/types";
 import { Button, Card, Segmented, PageSkeleton, Select, Input, Empty, Field, Textarea, cx } from "@/components/ui";
 import { Odontogram } from "@/components/odontogram";
 import { ToothDialog } from "@/components/tooth-dialog";
@@ -17,6 +17,7 @@ import { hofRegionLabel, productText } from "@/lib/hof";
 import { PatientPicker } from "@/components/patient-picker";
 import { PatientForm } from "@/components/patient-form";
 import { useAction } from "@/components/toast";
+import { sameTeeth } from "@/lib/odontogram";
 
 type Region = "all" | "ur" | "ul" | "ll" | "lr";
 
@@ -33,7 +34,9 @@ function PlanEditor() {
   const [kind, setKind] = useState<"adult" | "child">("adult");
   const [region, setRegion] = useState<Region>("all");
   const [items, setItems] = useState<PlanItem[]>([]);
-  const [marks, setMarks] = useState<Record<number, ToothCondition[]>>({});
+  // Rascunho do odontograma. Sem rascunho, a tela mostra o que está salvo no paciente (db.odontograms).
+  const [draft, setDraft] = useState<{ pid?: string; teeth: OdontogramTeeth } | null>(null);
+  const [savingMarks, setSavingMarks] = useState(false);
   const [tooth, setTooth] = useState<number | undefined>();
   const [dialog, setDialog] = useState(false);
   const [newPatient, setNewPatient] = useState<string | null>(null);
@@ -48,7 +51,17 @@ function PlanEditor() {
   const [hofRegions, setHofRegions] = useState<string[]>([]);
   const [hofShapes, setHofShapes] = useState<HofShape[]>([]);
   const [hofDialog, setHofDialog] = useState(false);
-  const dirty = items.length > 0 || Object.keys(marks).length > 0;
+
+  const patient = db?.patients.find((p) => p.id === patientId);
+  const saved = patientId ? db?.odontograms?.[patientId] : undefined;
+  // Só se marca com paciente escolhido (setMarks trava sem ele); o rascunho vale apenas para o próprio paciente.
+  const marks: OdontogramTeeth = draft && draft.pid === patientId ? draft.teeth : saved?.teeth ?? {};
+  const marksDirty = draft !== null && !sameTeeth(marks, saved?.teeth);
+  const dirty = items.length > 0 || marksDirty;
+  const unavailable = !!db?.odontogramsUnavailable;
+  const savingRef = useRef(false);
+  const draftRef = useRef(draft);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -56,8 +69,6 @@ function PlanEditor() {
     window.addEventListener("beforeunload", h);
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty]);
-
-  const patient = db?.patients.find((p) => p.id === patientId);
   const [upper, lower] = useMemo(() => {
     const U = kind === "adult" ? ADULT_UPPER : CHILD_UPPER, L = kind === "adult" ? ADULT_LOWER : CHILD_LOWER;
     const half = U.length / 2;
@@ -76,17 +87,45 @@ function PlanEditor() {
 
   const planned = new Set(items.flatMap((i) => (i.tooth ? [i.tooth] : [])));
   const openTooth = (n?: number) => { setTooth(n); setDialog(true); };
+  const setMarks = (fn: (m: OdontogramTeeth) => OdontogramTeeth) => {
+    if (!patientId) return;
+    setDraft((d) => ({ pid: patientId, teeth: fn(d && d.pid === patientId ? d.teeth : saved?.teeth ?? {}) }));
+  };
+  /** Grava o odontograma no paciente. Chamado ao fechar o diálogo do dente, ao gerar o orçamento, ao trocar de paciente e pelo botão. */
+  const saveMarks = async (announce = false) => {
+    if (!patientId || !marksDirty || unavailable) return true;
+    if (savingRef.current) return false; // sem salvar em paralelo; o laço abaixo reenvia o que mudou
+    savingRef.current = true;
+    setSavingMarks(true);
+    let sent = marks, ok = false;
+    try {
+      for (;;) {
+        ok = !!(await run(async () => { await api.odontogram.save(patientId, sent); return true; }, announce ? "Odontograma salvo" : undefined));
+        const cur = draftRef.current;
+        if (ok && cur && cur.pid === patientId && !sameTeeth(cur.teeth, sent)) { sent = cur.teeth; continue; } // sujou durante o envio
+        break;
+      }
+    } finally { savingRef.current = false; setSavingMarks(false); }
+    // só descarta o rascunho se continua igual ao enviado
+    if (ok) setDraft((d) => (d && d.pid === patientId && sameTeeth(d.teeth, sent) ? null : d));
+    return ok;
+  };
+  const pickPatient = async (id: string | undefined) => {
+    if (id !== patientId && !(await saveMarks())) return; // não perde marcas ao trocar de paciente
+    setPatientId(id);
+  };
   const updateItem = (id: string, patch: Partial<PlanItem>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
   const generate = async () => {
     setTried(true);
     if (!patientId || !items.length) return;
+    if (!(await saveMarks())) return;
     setSaving(true);
     const budgetId = await run(async () => {
       return api.budgetsFromPlan.createBudget({ patientId, kind, validityDays: 30, items, discountCents, paymentMethods: methods, notes: notes || undefined });
     }, "Orçamento gerado.");
     setSaving(false);
-    if (budgetId) { setItems([]); setMarks({}); setDiscount(""); setNotes(""); router.push(`/orcamentos?abrir=${budgetId}`); }
+    if (budgetId) { setItems([]); setDraft(null); setDiscount(""); setNotes(""); router.push(`/orcamentos?abrir=${budgetId}`); }
   };
 
   return (
@@ -98,7 +137,7 @@ function PlanEditor() {
             onChange={(v) => { if (v === "hof") { setHofTab(true); return; } setHofTab(false); setKind(v); setRegion("all"); }}
             options={[{ value: "adult", label: "Permanentes" }, { value: "child", label: "Decíduos" }, { value: "hof", label: "HOF" }]} />
         </div>
-        <PatientPicker patients={activePatients(db)} value={patientId} onChange={setPatientId} onCreate={(name) => setNewPatient(name)} invalid={tried && !patientId} />
+        <PatientPicker patients={activePatients(db)} value={patientId} onChange={pickPatient} onCreate={(name) => setNewPatient(name)} invalid={tried && !patientId} />
         {patient && <p className="text-xs text-ink-muted md:pb-3">{age(patient.birthDate) !== undefined ? `${age(patient.birthDate)} anos · ` : ""}{patient.phone ?? "sem telefone"}</p>}
       </Card>
       {tried && !patientId && <p role="alert" className="text-sm text-danger">Escolha ou cadastre o paciente antes de gerar o orçamento.</p>}
@@ -123,6 +162,13 @@ function PlanEditor() {
             <h2 className="font-semibold">Odontograma</h2>
             <p className="text-xs text-ink-muted">Selecione um dente (ou use as setas do teclado) e marque a condição.</p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {marksDirty
+              ? <Button size="sm" onClick={() => saveMarks(true)} loading={savingMarks} disabled={!patientId || unavailable}>Salvar odontograma</Button>
+              : saved && <p className="text-xs text-ink-muted">Odontograma salvo em {dateBR(saved.updatedAt)}</p>}
+            {!patientId && <p role="status" className="text-xs text-warning">Escolha o paciente para marcar.</p>}
+            {unavailable && <p role="alert" className="text-xs text-warning">Atualização pendente no banco: o odontograma não pode ser salvo ainda.</p>}
+          </div>
           <Segmented size="sm" label="Região" value={region} onChange={setRegion}
             options={[{ value: "all", label: "Arcada inteira" }, { value: "ur", label: "Sup. direita" }, { value: "ul", label: "Sup. esquerda" }, { value: "ll", label: "Inf. esquerda" }, { value: "lr", label: "Inf. direita" }]} />
         </div>
@@ -139,7 +185,7 @@ function PlanEditor() {
           {undefinedCount > 0 && <p className="text-xs text-warning">{undefinedCount} {undefinedCount === 1 ? "item" : "itens"} sem valor</p>}
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Button size="lg" onClick={generate} loading={saving} disabled={!items.length} aria-describedby={items.length && patientId ? undefined : "gerar-dica"}>Gerar orçamento</Button>
+          <Button size="lg" onClick={generate} loading={saving} disabled={!items.length || savingMarks} aria-describedby={items.length && patientId ? undefined : "gerar-dica"}>Gerar orçamento</Button>
           {!items.length ? <p id="gerar-dica" className="text-xs text-ink-muted">Clique num dente e escolha um procedimento para começar.</p>
             : !patientId && <p id="gerar-dica" className="text-xs text-warning">Falta escolher o paciente, no topo da tela.</p>}
         </div>
@@ -150,7 +196,7 @@ function PlanEditor() {
           <h2 id="itens" className="font-semibold">Itens do plano</h2>
           <div className="flex gap-2">
             <Button variant="soft" size="sm" onClick={() => openTooth(undefined)}><Plus className="size-4" />Item sem dente</Button>
-            {dirty && <Button variant="secondary" size="sm" onClick={async () => { if (await confirmClear()) { setItems([]); setMarks({}); } }}><Trash2 className="size-4" />Limpar</Button>}
+            {dirty && <Button variant="secondary" size="sm" onClick={async () => { if (await confirmClear()) { setItems([]); setDraft(null); } }}><Trash2 className="size-4" />Limpar</Button>}
           </div>
         </div>
         {!items.length && <Card><Empty title="Nenhum item ainda" body="Clique num dente do odontograma para registrar o que encontrou e escolher o tratamento." /></Card>}
@@ -180,7 +226,7 @@ function PlanEditor() {
                       {PHASES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                     </Select>
                     <button type="button" aria-label={`Remover ${it.procedureName}`} onClick={() => setItems((xs) => xs.filter((x) => x.id !== it.id))}
-                      className="justify-self-end rounded-pill p-2 text-ink-muted hover:bg-surface-300 hover:text-danger"><Trash2 className="size-4" /></button>
+                      className="justify-self-end rounded-md p-2 text-ink-muted hover:bg-surface-300 hover:text-danger"><Trash2 className="size-4" /></button>
                   </li>
                 ))}
               </ul>
@@ -206,7 +252,7 @@ function PlanEditor() {
                 const on = methods.includes(m.id);
                 return (
                   <button key={m.id} type="button" aria-pressed={on} onClick={() => setMethods((xs) => (on ? xs.filter((x) => x !== m.id) : [...xs, m.id]))}
-                    className={cx("rounded-pill border h-8 px-3 text-sm", on ? "border-brand bg-brand-soft font-semibold" : "border-border-strong")}>{m.label}</button>
+                    className={cx("rounded-md border h-8 px-3 text-sm", on ? "border-brand bg-brand-soft font-semibold" : "border-border-strong")}>{m.label}</button>
                 );
               })}
             </div>
@@ -220,22 +266,22 @@ function PlanEditor() {
       )}
 
       <ToothDialog
-        db={db} tooth={tooth} open={dialog} onClose={() => setDialog(false)}
+        db={db} tooth={tooth} open={dialog} onClose={() => { setDialog(false); void saveMarks(); }}
         conditions={tooth ? marks[tooth] ?? [] : []}
         onConditions={(c) => tooth && setMarks((m) => ({ ...m, [tooth]: c }))}
-        onAdd={(item) => { setItems((xs) => [...xs, item]); setDialog(false); }}
+        onAdd={(item) => { setItems((xs) => [...xs, item]); setDialog(false); void saveMarks(); }}
       />
       {hofDialog && (
         <HofDialog db={db} open onClose={() => setHofDialog(false)} face={hofFace} regions={hofRegions} marks={hofShapes}
           onAdd={(item) => { setItems((xs) => [...xs, item]); setHofRegions([]); setHofShapes([]); setHofDialog(false); }} />
       )}
       {newPatient !== null && (
-        <PatientForm open initial={{ fullName: newPatient }} onClose={() => setNewPatient(null)} onSaved={(id) => setPatientId(id)} />
+        <PatientForm open initial={{ fullName: newPatient }} onClose={() => setNewPatient(null)} onSaved={(id) => void pickPatient(id)} />
       )}
     </div>
   );
 }
 
 function confirmClear() {
-  return ask({ title: "Limpar este plano?", body: "Todos os itens e marcações deste plano são apagados. Não dá para desfazer.", confirmLabel: "Limpar plano", danger: true });
+  return ask({ title: "Limpar este plano?", body: "Todos os itens deste plano e as marcações ainda não salvas são descartados. O odontograma já salvo do paciente continua como está.", confirmLabel: "Limpar plano", danger: true });
 }

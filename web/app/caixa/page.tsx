@@ -2,11 +2,12 @@
 
 import { Suspense, useMemo, useState } from "react";
 import { Download, Plus, Undo2 } from "lucide-react";
-import { useDb, api, isReadOnly, useRemoteState } from "@/lib/store";
-import { CASH_METHODS, IN_CATEGORIES, OUT_CATEGORIES, cashCsv, cashLedger, cashTotals, commissionLines, expectedDrawer, methodLabel, signed, type CashEntry } from "@/lib/cash";
+import { useDb, api, isReadOnly, useRemoteState, allProcedures } from "@/lib/store";
+import { normName } from "@/lib/convenios-presets";
+import { CASH_METHODS, baseProcedureName, IN_CATEGORIES, OUT_CATEGORIES, cashCsv, cashLedger, cashTotals, commissionLines, expectedDrawer, methodLabel, signed, type CashEntry } from "@/lib/cash";
 import { addDays, dateBR, money, parseMoney, todayISO } from "@/lib/format";
 import { periodFor } from "@/lib/finance";
-import type { CashMethod, Db } from "@/lib/types";
+import type { CashMethod, Db, Procedure } from "@/lib/types";
 import { Badge, Button, Card, Empty, Field, Input, Kpi, Modal, PageSkeleton, Segmented, Select, Textarea } from "@/components/ui";
 import { useAction } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
@@ -338,30 +339,121 @@ function RuleEditor({ db, professionalId, readOnly }: { db: Db; professionalId: 
   const base = rules.find((r) => r.procedureKey === "");
   const [percent, setPercent] = useState(base ? String(base.percent) : "");
   const [lab, setLab] = useState(base ? String(base.labCostPercent) : "0");
-  const [proc, setProc] = useState("");
-  const [procPercent, setProcPercent] = useState("");
-  const names = useMemo(() => [...new Set(db.treatments.map((t) => t.procedureName))].sort(), [db.treatments]);
+  const [q, setQ] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState<Set<string>>(new Set());
   const bad = (v: string) => { const n = toPct(v); return !Number.isFinite(n) || n < 0 || n > 100; };
-  const save = (key: string, p: string, l: string) => run(() => api.cash.saveRule({ professionalId, procedureKey: key, percent: toPct(p), labCostPercent: toPct(l) }), "Regra salva.");
-  const listId = `procs-${professionalId}`;
+  const procs = useMemo(() => allProcedures(db), [db]);
+  const byKey = new Map(rules.filter((r) => r.procedureKey !== "").map((r) => [baseProcedureName(r.procedureKey), r]));
+  const known = useMemo(() => new Set(procs.map((p) => baseProcedureName(p.name))), [procs]);
+  const orphans = rules.filter((r) => r.procedureKey !== "" && !known.has(baseProcedureName(r.procedureKey)));
+  const baseLab = base ? base.labCostPercent : toPct(lab || "0");
+  const current = (name: string) => { const r = byKey.get(baseProcedureName(name)); return r ? String(r.percent) : ""; };
+  const dirtyNames = [...new Set(procs.map((p) => p.name))].filter((n) => drafts[n] !== undefined && drafts[n].trim() !== current(n));
+  const anyBad = dirtyNames.some((n) => drafts[n].trim() !== "" && bad(drafts[n]));
+
+  const flash = (names: string[]) => {
+    setSaved((s) => new Set([...s, ...names]));
+    setTimeout(() => setSaved((s) => { const n = new Set(s); names.forEach((x) => n.delete(x)); return n; }), 2500);
+  };
+  // Vazio = volta a usar o padrão do dentista (remove a exceção); preenchido = grava a exceção.
+  const saveRows = async (names: string[]) => {
+    const ok = await run(async () => {
+      for (const name of names) {
+        const v = drafts[name].trim();
+        const ex = byKey.get(baseProcedureName(name));
+        if (v === "") { if (ex) await api.cash.removeRule(ex.id); }
+        else await api.cash.saveRule({ professionalId, procedureKey: name, percent: toPct(v), labCostPercent: baseLab });
+      }
+      return true;
+    }, names.length === 1 ? "Comissão do procedimento salva." : `${names.length} comissões salvas.`);
+    if (!ok) return;
+    setDrafts((d) => { const n = { ...d }; names.forEach((x) => delete n[x]); return n; });
+    flash(names);
+  };
+  // O custo é do dentista: o cálculo (commissionLines) lê o custo da regra padrão, então as exceções não precisam ser regravadas.
+  // Percentual vazio = sem comissão padrão (grava 0%, que guarda o custo); sem padrão e sem custo, não há o que gravar.
+  const newPercent = toPct(percent || "0"), newLab = toPct(lab || "0");
+  const baseUnchanged = base ? base.percent === newPercent && base.labCostPercent === newLab : newPercent === 0 && newLab === 0;
+  const saveBase = () => run(async () => {
+    await api.cash.saveRule({ professionalId, procedureKey: "", percent: newPercent, labCostPercent: newLab });
+    return true;
+  }, "Padrão salvo.");
+
+  const n = normName(q);
+  const groups = useMemo(() => {
+    const m = new Map<string, Procedure[]>();
+    for (const p of procs) if (!n || normName(p.name).includes(n) || normName(p.group).includes(n)) m.set(p.group, [...(m.get(p.group) ?? []), p]);
+    return [...m.entries()];
+  }, [procs, n]);
+  const custom = rules.length - (base ? 1 : 0);
+  const placeholder = percent && !bad(percent) ? `${pct(toPct(percent))} (padrão)` : "Padrão";
+
   return (
     <div className="mt-3 space-y-3 rounded-md bg-surface-200/60 p-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="% de comissão (padrão)" error={percent && bad(percent) ? "De 0 a 100." : undefined}>{(id) => <Input id={id} type="number" inputMode="decimal" min={0} max={100} step={0.01} className="w-36" disabled={readOnly} value={percent} onChange={(e) => setPercent(e.target.value)} />}</Field>
-        <Field label="% de custo a descontar" hint="Laboratório/material" error={lab && bad(lab) ? "De 0 a 100." : undefined}>{(id, d) => <Input id={id} aria-describedby={d} type="number" inputMode="decimal" min={0} max={100} step={0.01} className="w-40" disabled={readOnly} value={lab} onChange={(e) => setLab(e.target.value)} />}</Field>
-        <Button variant="secondary" disabled={readOnly || !percent || bad(percent) || bad(lab || "0")} onClick={() => save("", percent, lab || "0")}>Salvar padrão</Button>
+      <div className="grid items-end gap-3 sm:grid-cols-[10rem_12rem_auto]">
+        <Field label="% de comissão (padrão)" hint="Vazio = sem comissão" error={percent && bad(percent) ? "De 0 a 100." : undefined}>{(id, d) => <Input id={id} aria-describedby={d} type="number" inputMode="decimal" min={0} max={100} step={0.01} className="min-h-11 w-full" disabled={readOnly} value={percent} onChange={(e) => setPercent(e.target.value)} />}</Field>
+        <Field label="% de custo a descontar" hint="Laboratório/material" error={lab && bad(lab) ? "De 0 a 100." : undefined}>{(id, d) => <Input id={id} aria-describedby={d} type="number" inputMode="decimal" min={0} max={100} step={0.01} className="min-h-11 w-full" disabled={readOnly} value={lab} onChange={(e) => setLab(e.target.value)} />}</Field>
+        <Button className="min-h-11" variant="secondary" disabled={readOnly || (percent !== "" && bad(percent)) || bad(lab || "0") || baseUnchanged} onClick={saveBase}>Salvar padrão</Button>
       </div>
-      {rules.filter((r) => r.procedureKey !== "").map((r) => (
-        <div key={r.id} className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-medium">{r.procedureKey}</span><span>{pct(r.percent)}{r.labCostPercent ? ` (−${pct(r.labCostPercent)} custo)` : ""}</span>
-          <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => run(() => api.cash.removeRule(r.id), "Regra removida.")} aria-label={`Remover regra de ${r.procedureKey}`}>Remover</Button>
+      <details className="rounded-md border border-border bg-surface-100">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 text-sm font-medium">
+          <span>Comissão por procedimento</span>
+          <span className="text-xs font-normal text-ink-muted">{custom ? `${custom} personalizada${custom > 1 ? "s" : ""}` : "todos usam o padrão"}</span>
+        </summary>
+        <div className="space-y-3 border-t border-border p-3">
+          <p className="text-xs text-ink-muted">Deixe o campo vazio para usar o padrão do dentista. Digite 0 para o procedimento não gerar comissão.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1 basis-56"><Field label="Buscar procedimento">{(id) => <Input id={id} type="search" className="min-h-11 w-full" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ex.: canal, clareamento…" />}</Field></div>
+            <Button className="min-h-11" disabled={readOnly || !dirtyNames.length || anyBad} onClick={() => saveRows(dirtyNames)}>{dirtyNames.length ? `Salvar tudo (${dirtyNames.length})` : "Salvar tudo"}</Button>
+          </div>
+          {!groups.length && <p className="text-sm text-ink-muted">Nenhum procedimento encontrado.</p>}
+          {groups.map(([group, items]) => (
+            <details key={group} open={!!n || undefined} className="rounded-md border border-border">
+              <summary className="flex min-h-11 cursor-pointer items-center justify-between px-3 text-sm font-medium"><span>{group}</span><span className="text-xs font-normal text-ink-muted">{items.length}</span></summary>
+              <ul className="divide-y divide-border border-t border-border">
+                {items.map((p) => {
+                  const cur = current(p.name);
+                  const val = drafts[p.name] ?? cur;
+                  const dirty = drafts[p.name] !== undefined && drafts[p.name].trim() !== cur;
+                  const invalid = val.trim() !== "" && bad(val);
+                  const price = db.prices[p.id];
+                  return (
+                    <li key={p.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 sm:flex-1">
+                        <p className="break-words text-sm font-medium">{p.name}</p>
+                        <p className="text-xs text-ink-muted tabular-nums">{price !== undefined ? money(price) : "Sem preço cadastrado"}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Input aria-label={`% de comissão para ${p.name}`} aria-invalid={invalid || undefined} type="number" inputMode="decimal" min={0} max={100} step={0.01} className="min-h-11 w-32" placeholder={placeholder} disabled={readOnly}
+                          value={val} onChange={(e) => setDrafts((d) => ({ ...d, [p.name]: e.target.value }))}
+                          onKeyDown={(e) => { if (e.key === "Enter" && dirty && !invalid) saveRows([p.name]); }} />
+                        <div className="flex min-h-11 w-24 items-center">
+                          {dirty ? <Button size="sm" className="min-h-11 w-full" disabled={readOnly || invalid} onClick={() => saveRows([p.name])}>Salvar</Button>
+                            : saved.has(p.name) ? <span role="status" className="text-xs font-medium text-success">Salvo</span>
+                            : <span className="text-xs text-ink-muted">{cur ? "Personalizado" : "Padrão"}</span>}
+                        </div>
+                      </div>
+                      {invalid && <p className="text-xs text-danger">De 0 a 100.</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          ))}
+          {orphans.length > 0 && (
+            <div className="rounded-md border border-border p-3">
+              <p className="text-sm font-medium">Exceções de procedimentos que não estão mais na tabela</p>
+              {orphans.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
+                  <span className="break-words">{r.procedureKey}: {pct(r.percent)}</span>
+                  <Button size="sm" variant="ghost" className="min-h-11" disabled={readOnly} onClick={() => run(() => api.cash.removeRule(r.id), "Regra removida.")} aria-label={`Remover regra de ${r.procedureKey}`}>Remover</Button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      ))}
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Exceção por procedimento">{(id) => <><Input id={id} list={listId} className="w-56" placeholder="Nome do procedimento" disabled={readOnly} value={proc} onChange={(e) => setProc(e.target.value)} /><datalist id={listId}>{names.map((n) => <option key={n} value={n} />)}</datalist></>}</Field>
-        <Field label="%" error={procPercent && bad(procPercent) ? "De 0 a 100." : undefined}>{(id) => <Input id={id} type="number" inputMode="decimal" min={0} max={100} step={0.01} className="w-28" disabled={readOnly} value={procPercent} onChange={(e) => setProcPercent(e.target.value)} />}</Field>
-        <Button variant="secondary" disabled={readOnly || !proc.trim() || !procPercent || bad(procPercent)} onClick={async () => { await save(proc, procPercent, lab || "0"); setProc(""); setProcPercent(""); }}>Adicionar exceção</Button>
-      </div>
+      </details>
     </div>
   );
 }

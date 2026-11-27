@@ -1,4 +1,5 @@
 import type { CashMethod, CommissionRule, Db } from "./types";
+import { normName } from "./convenios-presets";
 
 /**
  * Caixa: lê dos dados que já existem (parcelas pagas, atendimentos recebidos, despesas pagas) e soma os lançamentos
@@ -119,9 +120,20 @@ export function expectedDrawer(all: CashEntry[], day: string, openingCents: numb
 /** Regra do dentista para o procedimento: a específica, senão a padrão (procedureKey ""). */
 export function ruleFor(rules: CommissionRule[], professionalId: string, procedure?: string): CommissionRule | undefined {
   const mine = rules.filter((r) => r.professionalId === professionalId);
-  const key = (procedure ?? "").trim().toLowerCase();
-  return (key && mine.find((r) => r.procedureKey.trim().toLowerCase() === key)) || mine.find((r) => r.procedureKey === "");
+  const key = baseProcedureName(procedure ?? "");
+  return (key && mine.find((r) => r.procedureKey !== "" && baseProcedureName(r.procedureKey) === key)) || mine.find((r) => r.procedureKey === "");
 }
+
+/**
+ * Nome do procedimento sem o sufixo que o orçamento aprovado acrescenta ("Restauração · dente 16", "Limpeza (×2)"),
+ * sem acento e em minúsculas. Sem isso a exceção por procedimento nunca casava com os atendimentos de orçamento.
+ */
+export function baseProcedureName(name: string) {
+  return normName(name.split(" · ")[0].replace(/\s*\(×\d+\)\s*$/, ""));
+}
+
+/** Mesma exceção de comissão? Compara sem espaços nas pontas, maiúsculas, acento e sufixo de orçamento ("" só casa com ""). */
+export const sameRuleKey = (a: string, b: string) => baseProcedureName(a) === baseProcedureName(b) && (a.trim() === "") === (b.trim() === "");
 
 /** Comissão de um recebimento: (valor - % de custo) x % do dentista. Centavos inteiros. */
 export function commissionCents(amountCents: number, rule: { percent: number; labCostPercent: number }) {
@@ -146,8 +158,11 @@ export function commissionLines(db: Db, from: string, to: string): CommissionLin
     if (e.kind !== "in" || e.reversed || e.source === "movement" || e.source === "expense" || !e.professionalId || e.date < from || e.date > to) continue;
     const pro = e.professionalId;
     const parts: CommissionPart[] = (e.parts ?? [{ procedure: e.procedure, amountCents: e.amountCents }]).flatMap((p) => {
-      const rule = ruleFor(db.commissionRules, pro, p.procedure);
-      if (!rule || rule.percent <= 0) return [];
+      const found = ruleFor(db.commissionRules, pro, p.procedure);
+      if (!found || found.percent <= 0) return [];
+      // O custo (laboratório/material) é do dentista: vem da regra padrão, para a exceção não ficar com custo velho.
+      const base = db.commissionRules.find((r) => r.professionalId === pro && r.procedureKey === "");
+      const rule = { percent: found.percent, labCostPercent: base ? base.labCostPercent : found.labCostPercent };
       return [{ procedure: p.procedure, amountCents: p.amountCents, cents: commissionCents(p.amountCents, rule), percent: rule.percent, labCostPercent: rule.labCostPercent }];
     });
     if (!parts.length) continue;

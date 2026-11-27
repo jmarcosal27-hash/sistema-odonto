@@ -1,6 +1,7 @@
 "use client";
 
-import { forwardRef, useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { CircleAlert, X } from "lucide-react";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -8,13 +9,13 @@ export { cx };
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 const variants: Record<ButtonVariant, string> = {
-  primary: "border-transparent bg-brand text-on-brand shadow-[0_1px_2px_rgba(31,27,46,0.18)] hover:bg-brand-hover",
-  secondary: "bg-surface-100 text-ink border-border-strong/70 shadow-[0_1px_2px_rgba(31,27,46,0.06)] hover:bg-surface-300",
+  primary: "border-transparent bg-brand text-on-brand shadow-[var(--so-btn-shine),0_1px_2px_rgba(31,27,46,0.2),0_4px_12px_-4px_rgba(109,79,216,0.45)] hover:bg-brand-hover",
+  secondary: "bg-surface-100 text-ink border-border-strong/50 shadow-sm hover:bg-surface-300 hover:border-border-strong",
   ghost: "border-transparent text-brand hover:bg-brand-soft",
   danger: "border-transparent bg-danger text-on-brand hover:brightness-95",
   soft: "border-transparent bg-brand-soft text-ink hover:bg-surface-300",
 };
-// Alturas do design system: md 44px (toque), sm 36px (tabelas), lg 48px. Botão de ação é retangular, como o bloco; pill fica para filtros.
+// Alturas do design system: md 44px (toque), sm 36px (tabelas), lg 48px. Botão de ação é retangular; `pill` existe por compatibilidade, uso não recomendado.
 const sizes = { sm: "h-9 px-4 text-sm", md: "h-11 px-5 text-[15px]", lg: "h-12 px-6 text-base" };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -39,7 +40,7 @@ export function Field({ label, error, hint, children, className }: { label: stri
   const descId = error || hint ? `${id}-desc` : undefined;
   return (
     <div className={cx("flex flex-col gap-2", className)}>
-      <label htmlFor={id} className="text-[13px] font-semibold text-ink">{label}</label>
+      <label htmlFor={id} className="text-[13px] font-semibold leading-4 tracking-[0.005em] text-ink">{label}</label>
       {children(id, descId)}
       {error ? <p id={descId} className="flex items-start gap-1.5 text-sm font-semibold text-danger"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{error}</p>
         : hint && <p id={descId} className="text-sm text-ink-muted">{hint}</p>}
@@ -48,7 +49,7 @@ export function Field({ label, error, hint, children, className }: { label: stri
 }
 
 const width = (c?: string) => (c && /(^|\s)(w-|flex-1)/.test(c) ? "" : "w-full");
-const inputBase = "rounded-md border bg-surface-100 px-4 text-base text-ink transition-colors duration-150 placeholder:text-ink-muted hover:border-ink-muted focus-visible:border-brand disabled:bg-surface-300 disabled:text-ink-muted";
+const inputBase = "rounded-md border bg-surface-100 px-4 text-base text-ink shadow-sm transition-[border-color,box-shadow] duration-200 placeholder:text-ink-muted hover:border-ink-muted focus-visible:border-brand focus-visible:shadow-[0_0_0_4px_var(--brand-soft)] disabled:bg-surface-300 disabled:text-ink-muted";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ invalid, className, ...rest }, ref) {
@@ -74,7 +75,7 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "succ
     info: "bg-surface-300 text-ink",
     accent: "bg-brand-soft text-brand",
   };
-  return <span className={cx("inline-flex items-center gap-1.5 rounded-pill h-6 pl-2 pr-2.5 text-xs leading-none font-semibold whitespace-nowrap [&_svg]:size-3", tones[tone])}><span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />{children}</span>;
+  return <span className={cx("inline-flex items-center gap-1.5 rounded-xs h-6 pl-2 pr-2.5 text-xs leading-none font-semibold whitespace-nowrap [&_svg]:size-3", tones[tone])}><span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />{children}</span>;
 }
 
 export function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
@@ -98,12 +99,12 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
 
 export function Segmented<T extends string>({ value, onChange, options, label, size = "md" }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string; size?: "sm" | "md" }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-pill bg-surface-300 p-1 gap-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap gap-1 rounded-md bg-surface-300 p-1">
       {options.map((o) => (
         <button
           key={o.value} type="button" role="radio" aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx("whitespace-nowrap rounded-pill font-semibold transition-colors duration-150", size === "sm" ? "h-8 px-3 text-xs" : "h-9 px-4 text-sm",
+          className={cx("whitespace-nowrap rounded-xs font-semibold transition-colors duration-150 min-h-11 sm:min-h-0", size === "sm" ? "sm:h-8 px-3 text-xs" : "sm:h-9 px-4 text-sm",
             value === o.value ? "bg-surface-100 text-ink shadow-sm" : "text-ink-muted hover:text-ink")}
         >{o.label}</button>
       ))}
@@ -112,15 +113,15 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
 }
 
 export function Card({ className, children, as: As = "section" }: { className?: string; children: ReactNode; as?: "section" | "div" | "article" }) {
-  return <As className={cx("rounded-lg border border-border bg-surface-200 p-5", className)}>{children}</As>;
+  return <As className={cx("rounded-lg border border-border bg-surface-200 p-5 shadow-lift sm:p-6", className)}>{children}</As>;
 }
 
 export function Kpi({ label, value, sub, tone = "surface", valueClass }: { label: string; value: ReactNode; sub?: ReactNode; tone?: "surface" | "success" | "info" | "warning" | "accent"; valueClass?: string }) {
   // Valor da folha: rótulo discreto, número grande em algarismos tabulares; o tom só colore o valor.
   const ink = { surface: "", success: "text-success", info: "", warning: "text-warning", accent: "text-brand" }[tone];
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-surface-200 px-4 pb-4 pt-3.5">
-      <p className="text-[13px] font-medium text-ink-muted truncate">{label}</p>
+    <div className="min-w-0 rounded-lg border border-border bg-surface-200 px-5 pb-4 pt-4 shadow-lift transition-shadow duration-200 hover:shadow-hover">
+      <p className="text-[13px] font-semibold text-ink-muted truncate">{label}</p>
       <p className={cx("mt-1 whitespace-nowrap text-lg leading-7 sm:text-2xl sm:leading-8 font-semibold tracking-[-0.02em] tabular-nums", ink, valueClass)}>{value}</p>
       {sub && <p className="mt-0.5 text-xs text-ink-muted">{sub}</p>}
     </div>
@@ -150,18 +151,54 @@ export function PageSkeleton() {
   );
 }
 
+// Trava de rolagem do body com contador: vários modais/drawer abertos juntos, e restaura o valor anterior (não "").
+let scrollLocks = 0;
+let scrollPrev = "";
+export function lockBodyScroll() {
+  if (scrollLocks++ === 0) { scrollPrev = document.body.style.overflow; document.body.style.overflow = "hidden"; }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--scrollLocks === 0) document.body.style.overflow = scrollPrev;
+  };
+}
+
+// Pilha global de modais: só o do topo trata Esc/Tab; o resto da página fica inert enquanto houver modal.
+type ModalEntry = { root: HTMLElement };
+const modalStack: ModalEntry[] = [];
+const inerted = new Set<HTMLElement>();
+const SKIP_TAGS = /^(SCRIPT|STYLE|LINK|TEMPLATE|NEXT-ROUTE-ANNOUNCER)$/;
+export const hasOpenModal = () => modalStack.length > 0;
+function syncInert() {
+  const top = modalStack[modalStack.length - 1]?.root;
+  for (const el of Array.from(document.body.children) as HTMLElement[]) {
+    if (SKIP_TAGS.test(el.tagName)) continue;
+    const should = !!top && el !== top;
+    if (should && !inerted.has(el) && !el.hasAttribute("inert")) { el.setAttribute("inert", ""); el.setAttribute("aria-hidden", "true"); inerted.add(el); }
+    else if (!should && inerted.has(el)) { el.removeAttribute("inert"); el.removeAttribute("aria-hidden"); inerted.delete(el); }
+  }
+  if (!top) inerted.clear();
+}
+
 export function Modal({ open, onClose, title, subtitle, children, footer, wide }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   const titleId = useId();
+  const [mounted, setMounted] = useState(false); // createPortal só existe no cliente (SSR/hidratação não têm document)
   useEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
     const prev = document.activeElement as HTMLElement | null;
     const node = ref.current;
+    const entry: ModalEntry | null = rootRef.current ? { root: rootRef.current } : null;
+    if (entry) { modalStack.push(entry); syncInert(); }
     const first = node?.querySelector<HTMLElement>("input, select, textarea, button:not([data-close])");
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (entry && modalStack[modalStack.length - 1] !== entry) return;
       if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab" && node) {
         const f = Array.from(node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"));
@@ -172,25 +209,32 @@ export function Modal({ open, onClose, title, subtitle, children, footer, wide }
       }
     };
     document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; prev?.focus(); };
-  }, [open]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-brand-ink/45 backdrop-blur-[2px] p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    const unlock = lockBodyScroll();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      unlock();
+      if (entry) { modalStack.splice(modalStack.indexOf(entry), 1); syncInert(); }
+      prev?.focus();
+    };
+  }, [open, mounted]);
+  if (!open || !mounted) return null;
+  // Portal no body: o modal nunca fica preso a um ancestral com transform/animação (causava caixa deslocada e cortada).
+  return createPortal(
+    <div ref={rootRef} data-modal-root className="fixed inset-0 z-50 flex items-end sm:items-center justify-center so-fade bg-brand-ink/50 backdrop-blur-sm p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className={cx("w-full max-h-[92vh] flex flex-col rounded-t-lg sm:rounded-lg border border-border bg-surface-200 shadow-md", wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
+        className={cx("so-pop w-full max-h-[92dvh] flex flex-col rounded-t-lg sm:rounded-lg border border-border bg-surface-200 shadow-md", wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
         <header className="flex items-start justify-between gap-4 pl-5 pr-3 pt-3.5 pb-3 border-b border-border">
           <div>
             <h2 id={titleId} className="pt-1.5 text-lg font-semibold tracking-[-0.015em]">{title}</h2>
             {subtitle && <p className="text-xs text-ink-muted mt-0.5">{subtitle}</p>}
           </div>
-          <button data-close type="button" onClick={onClose} aria-label="Fechar" className="grid size-11 shrink-0 place-items-center rounded-pill text-ink-muted transition-colors duration-150 hover:bg-surface-300"><X aria-hidden className="size-5" /></button>
+          <button data-close type="button" onClick={onClose} aria-label="Fechar" className="grid size-11 shrink-0 place-items-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-surface-300"><X aria-hidden className="size-5" /></button>
         </header>
         <div className="overflow-y-auto px-5 py-4 flex-1">{children}</div>
         {footer && <footer className="flex items-center justify-between gap-3 border-t border-border px-5 py-3">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -215,7 +259,7 @@ export function Serial({ n, className }: { n: number | string; className?: strin
 export function SheetTitle({ id, children, aside, action }: { id?: string; children: ReactNode; aside?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h3 id={id} className="text-base font-semibold tracking-[-0.01em]">{children}</h3>
+      <h3 id={id} className="text-[17px] leading-6 font-semibold tracking-[-0.01em]">{children}</h3>
       {aside && <span className="text-xs text-ink-muted">{aside}</span>}
       {action && <span className="ml-auto text-sm font-semibold text-brand">{action}</span>}
     </div>

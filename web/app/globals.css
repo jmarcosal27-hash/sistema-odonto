@@ -23,19 +23,19 @@
   --radius-icon: 22%;
 
   /* Tema claro: "Receituário" — papel, tinta da marca e carimbo */
-  --paper: #f7f6fa;
+  --paper: #f6f7f9;
   --surface-100: #ffffff;
   --surface-200: #ffffff;
-  --surface-300: #eeeaf7;
+  --surface-300: #eef0f3;
   --ink: #1f1b2e;
   --ink-muted: #625c78;
-  --border: #e6e2f0;
-  --border-strong: #8e88a8;
+  --border: #e1e4ea;
+  --border-strong: #878c9b;
   --rule: #1f1b2e;
   --brand: #6d4fd8;
   --brand-hover: #5a3ec0;
   --on-brand: #ffffff;
-  --brand-soft: #efeafc;
+  --brand-soft: #f1eefb;
   --focus-ring: #6d4fd8;
   --success: #0f766e;
   --success-soft: #ddf3ef;
@@ -44,8 +44,10 @@
   --danger: #b42318;
   --danger-soft: #fce8e6;
   --so-shadow-sm: 0 1px 2px rgba(31, 27, 46, 0.06);
-  --so-shadow-lift: 0 1px 2px rgba(31, 27, 46, 0.04), 0 2px 8px -2px rgba(31, 27, 46, 0.06);
-  --so-shadow-md: 0 12px 32px -8px rgba(31, 27, 46, 0.22);
+  --so-shadow-lift: 0 1px 2px rgba(31, 27, 46, 0.04), 0 4px 16px -6px rgba(31, 27, 46, 0.08);
+  --so-shadow-hover: 0 1px 2px rgba(31, 27, 46, 0.05), 0 8px 24px -8px rgba(31, 27, 46, 0.14);
+  --so-btn-shine: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --so-shadow-md: 0 24px 48px -12px rgba(31, 27, 46, 0.28), 0 4px 12px -4px rgba(31, 27, 46, 0.12);
   /* Barra lateral: campo chapado na tinta da marca, nos dois temas */
   --rail: #1f1b2e;
   --rail-ink: #ece8f8;
@@ -66,19 +68,19 @@
 /* Tema escuro do sistema, quando o usuário não escolheu um tema no app */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #120f18;
-    --surface-100: #221e2e;
-    --surface-200: #1c1926;
-    --surface-300: #2c2740;
+    --paper: #121318;
+    --surface-100: #1f2028;
+    --surface-200: #1a1b22;
+    --surface-300: #2b2d38;
     --ink: #f2effa;
     --ink-muted: #b6aecb;
-    --border: #353049;
-    --border-strong: #847ca0;
+    --border: #33353f;
+    --border-strong: #7d8196;
     --rule: #b6aecb;
     --brand: #bba8f5;
     --brand-hover: #cdbff8;
     --on-brand: #1f1b2e;
-    --brand-soft: #332c4f;
+    --brand-soft: #2f2a47;
     --focus-ring: #bba8f5;
     --success: #5eead4;
     --success-soft: #123b3a;
@@ -87,7 +89,10 @@
     --danger: #ffa59b;
     --danger-soft: #4a1f2a;
     --so-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --so-shadow-md: 0 16px 40px -8px rgba(0, 0, 0, 0.7);
+    --so-shadow-md: 0 24px 56px -12px rgba(0, 0, 0, 0.75), 0 4px 12px -4px rgba(0, 0, 0, 0.4);
+    --so-shadow-lift: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 16px -6px rgba(0, 0, 0, 0.45);
+    --so-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+    --so-btn-shine: inset 0 1px 0 rgba(255, 255, 255, 0.28);
     --rail: #1f1b2e;
     --rail-hover: #2c2740;
     --rail-line: #353049;
@@ -102,19 +107,19 @@
 
 /* Seletor de tema do app: shell.tsx grava data-theme="dark" no <html> */
 :root[data-theme="dark"] {
-  --paper: #120f18;
-  --surface-100: #221e2e;
-  --surface-200: #1c1926;
-  --surface-300: #2c2740;
+  --paper: #121318;
+  --surface-100: #1f2028;
+  --surface-200: #1a1b22;
+  --surface-300: #2b2d38;
   --ink: #f2effa;
   --ink-muted: #b6aecb;
-  --border: #353049;
-  --border-strong: #847ca0;
+  --border: #33353f;
+  --border-strong: #7d8196;
   --rule: #b6aecb;
   --brand: #bba8f5;
   --brand-hover: #cdbff8;
   --on-brand: #1f1b2e;
-  --brand-soft: #332c4f;
+  --brand-soft: #2f2a47;
   --focus-ring: #bba8f5;
   --success: #5eead4;
   --success-soft: #123b3a;
@@ -123,7 +128,10 @@
   --danger: #ffa59b;
   --danger-soft: #4a1f2a;
   --so-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --so-shadow-md: 0 16px 40px -8px rgba(0, 0, 0, 0.7);
+  --so-shadow-md: 0 24px 56px -12px rgba(0, 0, 0, 0.75), 0 4px 12px -4px rgba(0, 0, 0, 0.4);
+  --so-shadow-lift: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 16px -6px rgba(0, 0, 0, 0.45);
+  --so-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+  --so-btn-shine: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   --rail: #1f1b2e;
   --rail-hover: #2c2740;
   --rail-line: #353049;
@@ -195,6 +203,7 @@
   --text-display-xl--line-height: 60px;
   --text-display-xl--letter-spacing: -0.02em;
 
+  --radius-xs: 6px;
   --radius-sm: 4px;
   --radius-md: 10px;
   --radius-lg: 16px;
@@ -203,6 +212,7 @@
   --shadow-sm: var(--so-shadow-sm);
   --shadow-md: var(--so-shadow-md);
   --shadow-lift: var(--so-shadow-lift, 0 1px 2px rgba(0,0,0,.3));
+  --shadow-hover: var(--so-shadow-hover);
 }
 
 body {
@@ -212,14 +222,25 @@ body {
   font-variant-numeric: tabular-nums;
   accent-color: var(--brand);
   caret-color: var(--brand);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
+
+h1, h2, h3 { text-wrap: balance; }
 
 ::selection { background: var(--brand-soft); color: var(--ink); }
 :root { scrollbar-color: var(--border-strong) transparent; }
 
 /* Entrada da página: um único movimento, curto, de algo já visível (main em shell.tsx) */
 @keyframes so-enter { from { opacity: 0.001; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.so-enter { animation: so-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.so-enter { animation: so-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+
+/* Modal: entra com leve escala, de algo já visível */
+@keyframes so-pop { from { opacity: 0.001; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.so-pop { animation: so-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes so-fade { from { opacity: 0.001; } to { opacity: 1; } }
+.so-fade { animation: so-fade 180ms ease-out both; }
 
 /* Anel de foco sólido de 3px em todo controle (design system) */
 :focus-visible {

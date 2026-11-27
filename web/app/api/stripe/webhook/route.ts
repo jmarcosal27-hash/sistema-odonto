@@ -36,7 +36,8 @@ export async function POST(req: Request) {
       if (error) throw error;
     }
     // checkout.session.async_payment_failed: nada a liberar; o cliente vê o aviso no Stripe.
-  } catch {
+  } catch (err) {
+    console.error("[stripe-webhook] falha ao processar", { eventId: event.id, type: event.type, message: err instanceof Error ? err.message : String(err) });
     return NextResponse.json({ error: "falha ao processar" }, { status: 500 }); // Stripe tenta de novo
   }
   return NextResponse.json({ received: true });

@@ -5,11 +5,11 @@ import { ChevronLeft, ChevronRight, Lock, Plus, Search, SlidersHorizontal, UserC
 import { api, useDb, useRemoteState } from "@/lib/store";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO, plural } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
-import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, matchesPatient, procedureTotals, toMin } from "@/lib/agenda";
-import { Button, Card, Input, PageSkeleton, Segmented, Select, cx } from "@/components/ui";
+import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, matchesPatient, toMin } from "@/lib/agenda";
+import { Button, Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { AgendaTabs } from "@/components/agenda-tabs";
 import { AppointmentForm } from "@/components/appointment-form";
-import { STATUS_CARD, StatusDot, StatusMenu } from "@/components/agenda-status";
+import { StatusCheck, StatusPopover, proColor, proTint } from "@/components/agenda-status";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
 import { BlockDetail, BlockDialog } from "@/components/block-dialog";
 import { useAction } from "@/components/toast";
@@ -27,7 +27,7 @@ export default function Page() {
   const remote = useRemoteState();
   const run = useAction();
   const [day, setDay] = useState(todayISO());
-  const [view, setView] = useState<"day" | "week">("week");
+  const [view, setView] = useState<"day" | "week">("day");
   const [zoom, setZoom] = useState<"30" | "60">("30");
   const [hideWeekend, setHideWeekend] = useState(false);
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
@@ -38,8 +38,6 @@ export default function Page() {
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const [mobile, setMobile] = useState(false);
-  const [mobileProf, setMobileProf] = useState("all");
   const [now, setNow] = useState(() => new Date());
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -48,15 +46,8 @@ export default function Page() {
   const step = Number(zoom);
   const isOwner = !remote || (remote.status === "ready" && remote.session.role === "owner");
 
-  useEffect(() => { if (window.innerWidth < 768) setView("day"); }, []);
   // Atalho vindo do Início ou da busca (Ctrl+K): /agenda?nova=1 abre a marcação direto.
   useEffect(() => { if (new URLSearchParams(window.location.search).get("nova") === "1") setForm({ preset: { date: todayISO() } }); }, []);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
-    const on = () => setMobile(mq.matches);
-    on(); mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
   const ready = !!db;
   // Abre a grade perto da hora atual (uma hora antes); fora do expediente, às 8h.
@@ -120,51 +111,46 @@ export default function Page() {
   };
   const columns: { id: string; date: string; col: Col }[] = view === "week"
     ? days.map((d) => ({ id: d, date: d, col: { key: "all", name: "Todos", mode: "all" as const } }))
-    : mobile
-      ? [(() => {
-        const only = mobileProf === "all" ? undefined : dayColumns(day).find((c) => c.key === mobileProf);
-        return { id: `m-${mobileProf}`, date: day, col: only ?? { key: "all", name: "Todos os profissionais", mode: "all" as const } };
-      })()]
-      : dayColumns(day).map((c) => ({ id: c.key, date: day, col: c }));
-  const dayEmpty = view === "day" && !mobile && columns.length === 0;
+    : dayColumns(day).map((c) => ({ id: c.key, date: day, col: c }));
+  const dayEmpty = view === "day" && columns.length === 0;
 
   const colAppts = (date: string, col: Col) => live(date).filter((a) => col.mode === "all" || (a.professionalId ?? NO_PROFESSIONAL) === col.key);
   const colBlocks = (date: string, col: Col) => db.timeBlocks.filter((b) => b.date === date && !isHidden(b.professionalId) && (col.mode === "all" || !b.professionalId || b.professionalId === col.key || (col.key === NO_PROFESSIONAL && !b.professionalId)));
   const presetPro = (col: Col) => (col.mode === "pro" && col.key !== NO_PROFESSIONAL ? col.key : undefined);
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const minCol = view === "week" ? 100 : mobile ? 0 : 150;
+  // Dia por profissional: coluna larga o bastante para nome e sobrenome; no celular a grade rola na horizontal.
+  const minCol = view === "week" ? 120 : 200;
   const setStatus = (a: Appointment, s: Appointment["status"]) => void run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
-  const mobilePros: Col[] = [...db.professionals.filter((p) => !hidden.has(p.id)).map((p) => ({ key: p.id, name: p.name, color: p.color, mode: "pro" as const })),
-    ...(hidden.has(NO_PROFESSIONAL) ? [] : [{ key: NO_PROFESSIONAL, name: hasPros ? "Sem profissional" : "Agenda", mode: "pro" as const }])];
-
+  
   const apptCard = (a: Appointment & { lane: number; lanes: number }, col: Col) => {
     const who = name(a);
     const top = Math.max(0, (toMin(a.time!) - START * 60) * ppm);
-    const height = Math.max(24, a.durationMinutes * ppm - 2);
+    const height = Math.max(28, a.durationMinutes * ppm - 2);
     const pro = proOf(a.professionalId);
-    const t = procedureTotals(a.procedures);
     const what = a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind];
+    const personal = a.kind === "personal";
     const aria = `${a.time} ${who}, ${what}, ${a.durationMinutes} minutos, ${STATUS_LABEL[a.status].toLowerCase()}${pro ? `, ${pro.name}` : ""}${a.forced ? ", encaixe" : ""}${a.label ? `, etiqueta ${a.label}` : ""}`;
+    const parts = who.trim().split(/s+/);
+    const shortName = personal || parts.length < 3 ? who : `${parts[0]} ${parts[parts.length - 1]}`; // nome e sobrenome
     return (
       <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${(a.lane / a.lanes) * 100}% + 2px)`, width: `calc(${100 / a.lanes}% - 4px)` }}>
         <button type="button" onClick={() => setForm({ editing: a })} aria-label={aria} title={aria}
-          className={cx("absolute inset-0 overflow-hidden rounded-md py-1 pl-2 text-left", view === "week" ? "pr-6" : "pr-8", " transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]", STATUS_CARD[a.status],
-            a.kind === "personal" && "!bg-surface-300 !border-ink-muted", a.forced && "outline outline-2 outline-warning")}>
-          <span className={cx("text-xs font-semibold leading-4 break-words", height > 60 ? "line-clamp-2" : "block truncate")}>
-            {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}
-            {view === "week" ? <><span aria-hidden>{shortName(who)}</span><span className="sr-only">{who}</span></> : who}
+          style={personal ? undefined : { background: proTint(pro?.color), borderColor: proColor(pro?.color) }}
+          className={cx("absolute inset-0 overflow-hidden rounded-md border py-1 pl-2 pr-8 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
+            personal && "border-ink-muted bg-surface-300", a.status === "to_confirm" && "border-dashed", a.status === "in_service" && "ring-2 ring-brand", a.forced && "outline outline-2 outline-warning")}>
+          <span className={cx("block truncate text-[13px] font-semibold leading-4", a.status === "no_show" && "text-ink-muted line-through")}>
+            {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}{shortName}
           </span>
-          {height > 30 && <span className="block truncate text-[11px] leading-4 text-ink-muted"><span><span className="font-semibold text-ink">{a.time}</span>{view === "week" ? "" : <>{height <= 64 && ` · ${STATUS_LABEL[a.status]}`} · {what} · {a.durationMinutes} min{t.cents ? ` · R$ ${(t.cents / 100).toFixed(2).replace(".", ",")}` : ""}</>}</span></span>}
-          {height > 64 && view !== "week" && <span className="flex items-center gap-1 truncate text-[11px] text-ink-muted"><StatusDot status={a.status} className="size-2" />{STATUS_LABEL[a.status]}{a.forced && " · Encaixe"}{a.label && ` · ${a.label}`}</span>}
-          {col.mode === "all" && pro && <span aria-hidden className="absolute bottom-0.5 right-1 size-2.5 rounded-full" style={{ background: pro.color }} />}
+          {height >= 44 && <span className="block truncate text-xs leading-4 text-ink-muted">{what} · <span className="font-semibold text-ink">{a.time}</span></span>}
+          {col.mode === "all" && pro && height >= 56 && <span className="block truncate text-[11px] leading-4 text-ink-muted"><span aria-hidden className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: proColor(pro.color) }} />{pro.name}</span>}
         </button>
-        <StatusMenu status={a.status} who={who} onPick={(s) => setStatus(a, s)} className={cx("absolute right-0 top-0 z-10 h-full max-h-[min(100%,2.75rem)] min-h-5", view === "week" ? "w-6" : "w-8")} />
+        {!personal && <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} className="absolute right-1 top-1 z-10" />}
       </div>
     );
   };
 
   const filterPanel = (
-    <Card className={cx("space-y-4", showFilters ? "block" : "hidden", "xl:block")}>
+    <Card className={cx("space-y-4 p-3", showFilters ? "block" : "hidden", "xl:block")}>
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Profissionais</h2>
@@ -173,7 +159,7 @@ export default function Page() {
         <ul>
           {db.professionals.map((p) => (
             <li key={p.id}><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={!hidden.has(p.id)} onChange={() => toggle(p.id)} />
-              <span aria-hidden className="size-3 rounded-full" style={{ background: p.color }} />{p.name}{!p.active && <span className="text-xs text-ink-muted">(inativo)</span>}</label></li>
+              <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: proColor(p.color) }} /><span className="min-w-0 flex-1 truncate">{p.name}</span>{!p.active && <span className="text-xs text-ink-muted">(inativo)</span>}</label></li>
           ))}
           <li><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={!hidden.has(NO_PROFESSIONAL)} onChange={() => toggle(NO_PROFESSIONAL)} />
             <span aria-hidden className="size-3 rounded-full border border-dashed border-ink-muted" />Sem profissional</label></li>
@@ -199,7 +185,8 @@ export default function Page() {
       </div>
       <div className="space-y-1.5 text-xs">
         <p className="text-sm font-semibold">Legenda</p>
-        {STATUS_ORDER.filter((s) => s !== "cancelled").map((s) => <p key={s} className="flex items-center gap-2"><span aria-hidden className={cx("h-3 w-5 rounded-sm", STATUS_CARD[s])} />{STATUS_LABEL[s]}</p>)}
+        {STATUS_ORDER.filter((s) => s !== "cancelled").map((s) => <p key={s} className="flex items-center gap-2"><StatusCheck status={s} />{STATUS_LABEL[s]}</p>)}
+        <p className="text-ink-muted">Clique no check do bloco para avançar: confirmar, chegada, atendimento, concluído.</p>
         <p className="flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm border border-border-strong" style={{ backgroundImage: HATCH }} />Horário bloqueado</p>
         <p className="flex items-center gap-2"><Zap aria-hidden className="size-3.5 text-warning" />Encaixe (marcado sobre outro horário)</p>
       </div>
@@ -207,16 +194,17 @@ export default function Page() {
   );
 
   return (
-    <div className="space-y-4">
+    // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
+    <div className="w-full space-y-4">
       <AgendaTabs />
-      <div className="grid gap-4 xl:grid-cols-[280px_1fr]">
+      <div className="grid gap-4 xl:grid-cols-[232px_1fr]">
         <div className="space-y-4">
-          <Card className="hidden xl:block">
+          <Card className="hidden p-3 xl:block">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-semibold first-letter:uppercase">{fromISODate(month + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2>
               <div className="flex gap-1">
-                <button type="button" aria-label="Mês anterior" onClick={() => shiftMonth(-1)} className="rounded-pill p-1.5 hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
-                <button type="button" aria-label="Próximo mês" onClick={() => shiftMonth(1)} className="rounded-pill p-1.5 hover:bg-surface-300"><ChevronRight className="size-4" /></button>
+                <button type="button" aria-label="Mês anterior" onClick={() => shiftMonth(-1)} className="rounded-md p-1.5 hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
+                <button type="button" aria-label="Próximo mês" onClick={() => shiftMonth(1)} className="rounded-md p-1.5 hover:bg-surface-300"><ChevronRight className="size-4" /></button>
               </div>
             </div>
             <div className="grid grid-cols-7 text-center text-xs text-ink-muted mb-1" aria-hidden>{["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}</div>
@@ -225,7 +213,7 @@ export default function Page() {
                 const n = everyone(d).length;
                 return (
                   <button key={d} type="button" onClick={() => setDay(d)} aria-label={`${dateLong(d)}${n ? `, ${plural(n, "compromisso", "compromissos")}` : ""}`} aria-pressed={d === day}
-                    className={cx("relative grid h-8 place-items-center rounded-full text-sm",
+                    className={cx("relative grid h-7 place-items-center rounded-full text-xs",
                       d.slice(0, 7) !== month && "text-ink-muted/60",
                       d === day ? "bg-brand text-on-brand font-bold" : d === todayISO() ? "font-bold ring-1 ring-brand" : "hover:bg-surface-300")}>
                     {Number(d.slice(8))}
@@ -245,20 +233,14 @@ export default function Page() {
         <Card className="min-w-0 p-0 overflow-hidden">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border p-3">
             <div className="flex items-center gap-1">
-              <button type="button" aria-label="Anterior" onClick={() => setDay(addDays(day, view === "day" ? -1 : -7))} className="grid size-10 place-items-center rounded-pill hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
+              <button type="button" aria-label="Anterior" onClick={() => setDay(addDays(day, view === "day" ? -1 : -7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
               <button type="button" onClick={() => setDay(todayISO())} title="Atalho: T" aria-keyshortcuts="T" className="rounded-md border border-border-strong h-10 px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
-              <button type="button" aria-label="Próximo" onClick={() => setDay(addDays(day, view === "day" ? 1 : 7))} className="grid size-10 place-items-center rounded-pill hover:bg-surface-300"><ChevronRight className="size-4" /></button>
+              <button type="button" aria-label="Próximo" onClick={() => setDay(addDays(day, view === "day" ? 1 : 7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
             </div>
             <h2 className="text-sm font-semibold first-letter:uppercase flex-1 min-w-48">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
             <div className="flex flex-wrap items-center gap-2">
             {view === "week" && <label className="flex min-h-10 items-center gap-1.5 text-xs"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => setHideWeekend(e.target.checked)} />Sem fim de semana</label>}
-            {view === "day" && mobile && hasPros && (
-              <Select aria-label="Profissional" className="!w-auto flex-1 min-w-36" value={mobilePros.some((c) => c.key === mobileProf) ? mobileProf : "all"} onChange={(e) => setMobileProf(e.target.value)}>
-                <option value="all">Todos os profissionais</option>
-                {mobilePros.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
-              </Select>
-            )}
-            <Segmented size="sm" label="Visualização" value={view} onChange={setView} options={[{ value: "day", label: view === "day" && hasPros ? "Dia por profissional" : "Dia" }, { value: "week", label: "Semana" }]} />
+            <Segmented size="sm" label="Visualização" value={view} onChange={setView} options={[{ value: "day", label: hasPros ? "Dia por dentista" : "Dia" }, { value: "week", label: "Semana" }]} />
             <Segmented size="sm" label="Zoom da grade" value={zoom} onChange={setZoom} options={[{ value: "30", label: "30 min" }, { value: "60", label: "60 min" }]} />
             <Button size="sm" variant="secondary" onClick={() => setBlockForm({ date: day })}><Lock aria-hidden className="size-4" />Bloquear</Button>
             <Button size="sm" title="Atalho: N" aria-keyshortcuts="N" onClick={() => setForm({ preset: { date: day } })}><Plus className="size-4" />Nova consulta</Button>
@@ -270,20 +252,24 @@ export default function Page() {
             <div className="overflow-x-auto">
               <div style={{ minWidth: 56 + columns.length * minCol }}>
                 <div className="grid border-b border-border" style={{ gridTemplateColumns: `56px repeat(${columns.length}, minmax(0,1fr))` }}>
-                  <div />
+                  <div className="sticky left-0 z-40 bg-surface-200" />
                   {columns.map(({ id, date: d, col }) => {
                     const untimed = colAppts(d, col).filter((a) => !a.time);
                     return (
-                      <div key={id} className="border-l border-border">
-                        {view === "day" && col.mode === "pro" && col.color && <div aria-hidden className="h-1.5" style={{ background: col.color }} />}
-                        <div className="px-1 py-2 text-center">
+                      <div key={id} className="border-l border-border" style={view === "day" && col.mode === "pro" ? { background: proTint(col.color) } : undefined}>
+                        {view === "day" && col.mode === "pro" && <div aria-hidden className="h-1.5" style={{ background: col.key === NO_PROFESSIONAL ? "var(--border-strong)" : proColor(col.color) }} />}
+                        <div className="px-2 py-2 text-center">
                           {view === "week"
                             ? (
                               <button type="button" onClick={() => { setDay(d); setView("day"); }} className={cx("min-h-10 text-xs font-semibold first-letter:uppercase", d === todayISO() && "text-brand")}>
                                 {fromISODate(d).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} <span className={cx("inline-grid size-6 place-items-center rounded-full", d === todayISO() && "bg-brand text-on-brand")}>{Number(d.slice(8))}</span>
                               </button>
                             )
-                            : <p className="truncate text-xs font-semibold" title={col.name}>{col.name}</p>}
+                            : <p className="flex items-center justify-center gap-1.5 text-sm font-semibold" title={col.name}>
+                              {col.key !== NO_PROFESSIONAL && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: proColor(col.color) }} />}
+                              <span className="min-w-0 truncate">{col.name}</span>
+                              <span className="shrink-0 text-xs font-normal text-ink-muted">{colAppts(d, col).length}</span>
+                            </p>}
                           {untimed.map((a) => (
                             <button key={a.id} type="button" onClick={() => setForm({ editing: a })} className="mt-1 block min-h-6 w-full truncate rounded-sm bg-surface-300 px-1 text-[11px]" title={`${name(a)} · horário a definir`}>
                               ⏱ {name(a)}
@@ -295,9 +281,9 @@ export default function Page() {
                   })}
                 </div>
 
-                <div ref={scroller} className="relative max-h-[65vh] overflow-y-auto">
+                <div ref={scroller} className="relative max-h-[max(28rem,calc(100dvh-17rem))] overflow-y-auto">
                   <div className="grid" style={{ gridTemplateColumns: `56px repeat(${columns.length}, minmax(0,1fr))`, height: (END - START) * hourPx }}>
-                    <div className="relative">
+                    <div className="sticky left-0 z-40 bg-surface-200">
                       {hours.map((h) => <span key={h} className={cx("absolute right-2 text-[11px] text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
                     </div>
                     {columns.map(({ id, date: d, col }) => {
@@ -344,8 +330,3 @@ export default function Page() {
   );
 }
 
-/** "Marina Albuquerque Teixeira" → "Marina A." (colunas estreitas da semana). */
-function shortName(full: string) {
-  const w = full.trim().split(/\s+/);
-  return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : full;
-}

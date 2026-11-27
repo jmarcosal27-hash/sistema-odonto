@@ -50,8 +50,8 @@ export function ProfessionalsDialog({ professionals, onClose }: { professionals:
               </>
             ) : (
               <>
-                <button type="button" onClick={() => edit(p)} aria-label={`Editar ${p.name}`} className="grid size-10 place-items-center rounded-pill hover:bg-surface-300"><Pencil aria-hidden className="size-4" /></button>
-                <button type="button" onClick={() => setConfirmDel(p.id)} aria-label={`Excluir ${p.name}`} className="grid size-10 place-items-center rounded-pill text-danger hover:bg-danger-soft"><Trash2 aria-hidden className="size-4" /></button>
+                <button type="button" onClick={() => edit(p)} aria-label={`Editar ${p.name}`} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><Pencil aria-hidden className="size-4" /></button>
+                <button type="button" onClick={() => setConfirmDel(p.id)} aria-label={`Excluir ${p.name}`} className="grid size-10 place-items-center rounded-md text-danger hover:bg-danger-soft"><Trash2 aria-hidden className="size-4" /></button>
               </>
             )}
           </li>
@@ -70,7 +70,7 @@ export function ProfessionalsDialog({ professionals, onClose }: { professionals:
             <div role="radiogroup" aria-label="Cor" className="flex flex-wrap gap-1">
               {PROFESSIONAL_COLORS.map((c) => (
                 <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={`Cor ${c}`} onClick={() => setColor(c)}
-                  className={cx("grid size-10 place-items-center rounded-pill border-2", color === c ? "border-ink" : "border-transparent")}>
+                  className={cx("grid size-10 place-items-center rounded-md border-2", color === c ? "border-ink" : "border-transparent")}>
                   <span className="grid size-6 place-items-center rounded-full text-white" style={{ background: c }}>{color === c && <Check aria-hidden className="size-4" />}</span>
                 </button>
               ))}
