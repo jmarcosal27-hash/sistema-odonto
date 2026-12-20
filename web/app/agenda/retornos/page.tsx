@@ -11,6 +11,7 @@ import { AgendaTabs } from "@/components/agenda-tabs";
 import { TemplateEditor, fill } from "@/components/template-editor";
 import { AppointmentForm } from "@/components/appointment-form";
 import { useAction } from "@/components/toast";
+import { hasPhone } from "@/lib/messages";
 
 const LABEL: Record<RecallStatus, string> = { pending: "Para chamar", contacted: "Contatados", scheduled: "Agendados", dismissed: "Dispensados" };
 
@@ -59,11 +60,11 @@ export default function Page() {
                 </div>
                 {late(r.dueAt) && tab === "pending" && <Badge tone="warning">Atrasado</Badge>}
                 <div className="flex flex-wrap gap-2">
-                  {tab !== "scheduled" && (p.phone
-                    ? <a href={whatsappLink(p.phone, fill(tpl.body, { nome: p.fullName.split(" ")[0] }))} target="_blank" rel="noreferrer"
+                  {tab !== "scheduled" && (hasPhone(p.phone)
+                    ? <a href={whatsappLink(p.phone, fill(tpl.body, { nome: p.fullName.split(" ")[0], profissional: db.profile.professionalName }))} target="_blank" rel="noreferrer"
                         onClick={() => tab === "pending" && api.recall.setStatus(p.id, "contacted", r.dueAt)}
                         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-success-soft px-3 text-xs font-semibold"><MessageCircle className="size-4" />Chamar</a>
-                    : <Badge tone="warning">Sem celular</Badge>)}
+                    : <span className="flex items-center gap-2"><Badge tone="warning">Sem celular</Badge><Link href={`/pacientes/${p.id}`} className="text-xs font-semibold text-brand">Cadastrar celular</Link></span>)}
                   {tab === "pending" && <Button size="sm" variant="secondary" onClick={() => run(() => api.recall.setStatus(p.id, "contacted", r.dueAt), "Marcado como contatado.")}><Check className="size-4" />Contatado</Button>}
                   {tab !== "scheduled" && <Button size="sm" onClick={() => setBooking(p.id)}><CalendarPlus className="size-4" />Agendar</Button>}
                   {(tab === "pending" || tab === "contacted") && <Button size="sm" variant="ghost" onClick={() => run(() => api.recall.setStatus(p.id, "dismissed", r.dueAt), "Dispensado deste retorno.")}><X className="size-4" />Dispensar</Button>}

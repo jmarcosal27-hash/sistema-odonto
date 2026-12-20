@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ArrowLeft, MessageCircle, Phone, CalendarPlus, Stethoscope, Pencil, Plus, Archive, Hourglass } from "lucide-react";
 import { useDb, api, patientStatus, PAYMENT_METHODS } from "@/lib/store";
 import { age, dateBR, dateShort, money, notStarted, todayISO, whatsappLink } from "@/lib/format";
+import { agendaPending } from "@/lib/agenda";
+import { ResolveList } from "@/components/resolve-list";
 import { paidInstallments, receivedTreatments } from "@/lib/finance";
 import { Avatar, Badge, Button, Card, Empty, Kpi, PageSkeleton, Segmented, Toggle } from "@/components/ui";
 import { PatientForm } from "@/components/patient-form";
@@ -43,6 +45,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const budgets = db.budgets.filter((b) => b.patientId === id);
   const treatments = db.treatments.filter((t) => t.patientId === id).sort((a, b) => b.performedAt.localeCompare(a.performedAt));
   const upcoming = db.appointments.filter((a) => a.patientId === id && notStarted(a) && a.status !== "cancelled").sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? "")));
+  const { resolve: toResolve } = agendaPending(db.appointments, new Date(), { patientId: id }); // mesma regra do selo da agenda
   const events = db.events.filter((e) => e.patientId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const installments = db.installments.filter((i) => i.patientId === id).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   // Pago = sem os recebimentos estornados no Caixa (mesma regra de Financeiro e Indicadores).
@@ -85,9 +88,15 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           <Segmented label="Seção da ficha" value={tab} onChange={setTab}
             options={[{ value: "resumo", label: "Resumo" }, { value: "clinico", label: "Clínico" }, { value: "financeiro", label: <>Financeiro{due ? <><span className="ml-1.5 hidden tabular-nums text-ink-muted sm:inline">· {money(due)}</span><span aria-hidden className="ml-1.5 inline-block size-1.5 rounded-full bg-warning align-middle sm:hidden" /><span className="sr-only sm:hidden">, {money(due)} a receber</span></> : null}</> }]} />
           {tab === "resumo" && <>
+          {toResolve.length > 0 && (
+            <Card className="space-y-2 border-2 border-warning bg-warning-soft">
+              <h3 className="font-semibold">Resolver ({toResolve.length}): o paciente veio?</h3>
+              <ResolveList items={toResolve} showPatient={false} />
+            </Card>
+          )}
           <Card>
             <div className="flex items-center justify-between"><h3 className="font-semibold">Próximos horários</h3><span className="flex flex-wrap justify-end gap-1">{!inWaitlist && !p.archived && <Button size="sm" variant="ghost" onClick={() => api.waitlist.add({ patientId: p.id, period: "any" }).then(() => toast("Adicionado à lista de espera."), (e) => toast(e.message, "error"))}><Hourglass className="size-4" />Lista de espera</Button>}</span></div>
-            {!upcoming.length ? <p className="text-sm text-ink-muted mt-2">Nada marcado.</p> : (
+            {!upcoming.length ? <p className="text-sm text-ink-muted mt-2">{toResolve.length ? "Nenhum horário futuro. Resolva as consultas acima." : "Nada marcado."}</p> : (
               <ul className="mt-3 space-y-2">
                 {upcoming.map((ap) => (
                   <li key={ap.id} className="flex items-center gap-3">

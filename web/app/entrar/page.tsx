@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { REMOTE, supabaseBrowser } from "@/lib/supabase/client";
 import { Logo } from "@/components/logo";
-import { Button, Field, Input, Segmented, ErrorNote } from "@/components/ui";
+import { Button, Field, Input, PasswordInput, Segmented, ErrorNote } from "@/components/ui";
 
 type Mode = "login" | "signup" | "reset";
 const email = z.string().trim().email("E-mail inválido.");
@@ -18,6 +18,7 @@ export default function Entrar() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("erro") === "link") setError("Esse link expirou ou já foi usado. Peça um novo em \"Esqueci a senha\"."); }, []);
 
   if (!REMOTE) {
     if (process.env.NODE_ENV === "production") {
@@ -41,14 +42,15 @@ export default function Entrar() {
     setError(null); setInfo(null);
     const e = email.safeParse(form.email);
     if (!e.success) return setError(e.error.issues[0].message);
-    if (mode !== "reset") { const p = password.safeParse(form.password); if (!p.success) return setError(p.error.issues[0].message); }
+    if (mode === "login" && !form.password) return setError("Digite a sua senha.");
+    if (mode === "signup") { const p = password.safeParse(form.password); if (!p.success) return setError(p.error.issues[0].message); }
     setBusy(true);
     const sb = supabaseBrowser();
     const redirect = `${window.location.origin}/auth/callback`;
     try {
       if (mode === "login") {
         const { error } = await sb.auth.signInWithPassword({ email: e.data, password: form.password });
-        if (error) throw new Error(/confirm/i.test(error.message) ? "Confirme seu e-mail antes de entrar (veja a caixa de entrada)." : "E-mail ou senha incorretos.");
+        if (error) throw new Error(/confirm/i.test(error.message) ? "Confirme seu e-mail antes de entrar (veja a caixa de entrada)." : /fetch|network|failed|timeout/i.test(error.message) || (error.status ?? 0) >= 500 ? "Não foi possível conectar. Verifique a internet e tente de novo." : "E-mail ou senha incorretos.");
         router.replace("/"); router.refresh();
       } else if (mode === "signup") {
         const { data, error } = await sb.auth.signUp({ email: e.data, password: form.password, options: { emailRedirectTo: redirect } });
@@ -77,7 +79,7 @@ export default function Entrar() {
         <Field label="E-mail">{(id) => <Input id={id} type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
         {mode !== "reset" && (
           <Field label="Senha" hint={mode === "signup" ? "Mínimo de 8 caracteres." : undefined}>
-            {(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
+            {(id, d) => <PasswordInput id={id} aria-describedby={d} autoComplete={mode === "login" ? "current-password" : "new-password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
           </Field>
         )}
         <Button type="submit" className="w-full" loading={busy}>{mode === "login" ? "Entrar" : mode === "signup" ? "Criar conta" : "Enviar link"}</Button>

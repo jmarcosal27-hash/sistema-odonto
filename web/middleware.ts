@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { canAccessStrict, homeFor, isGuarded, type Role } from "@/lib/roles";
 
-const PUBLIC = ["/entrar", "/auth", "/api/stripe/webhook", "/privacidade", "/termos"];
+const PUBLIC = ["/entrar", "/auth", "/api/stripe/webhook", "/api/mcp", "/privacidade", "/termos"]; // /api/mcp usa token Bearer próprio (só essa rota exata; /api/mcp-tokens exige login)
 
 export async function middleware(req: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -30,6 +31,19 @@ export async function middleware(req: NextRequest) {
     to.pathname = "/entrar";
     to.search = "";
     return NextResponse.redirect(to);
+  }
+  // Papel x rota: só consulta o banco nas rotas protegidas. A RLS segue sendo a barreira dos dados; isto evita abrir a tela.
+  if (user && isGuarded(path)) {
+    // Mesma ordem de lib/remote.ts e app/api/mcp-tokens (vínculo mais antigo, depois clinic_id).
+    const { data, error } = await supabase.from("clinic_members").select("role").eq("user_id", user.id).eq("status", "active").order("created_at", { ascending: true }).order("clinic_id", { ascending: true }).limit(1);
+    const role = error ? undefined : (data?.[0]?.role as Role | undefined);
+    // Nuvem: erro na consulta ou ausência de vínculo ativo nega a rota protegida (a demonstração nem chega aqui).
+    if (!canAccessStrict(role, path)) {
+      const to = req.nextUrl.clone();
+      to.pathname = homeFor(role); // sem papel: /agenda (não protegida), sem laço de redirecionamento
+      to.search = "";
+      return NextResponse.redirect(to);
+    }
   }
   return res;
 }

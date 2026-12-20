@@ -15,6 +15,7 @@ import { ProfessionalsDialog } from "@/components/professionals-dialog";
 import { BlockDetail, BlockDialog } from "@/components/block-dialog";
 import { useAction } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
+import { useAppointmentActions } from "@/components/appointment-actions";
 
 const START = 7, END = 22;
 const KIND = { consultation: "Consulta", return: "Retorno", personal: "Pessoal" };
@@ -28,6 +29,7 @@ export default function Page() {
   const db = useDb();
   const remote = useRemoteState();
   const run = useAction();
+  const actions = useAppointmentActions();
   const [day, setDay] = useState(todayISO());
   const [view, setView] = useState<"day" | "week">("day");
   const [zoom, setZoom] = useState<"30" | "60">("30");
@@ -96,7 +98,7 @@ export default function Page() {
       .sort((x, y) => (y.date + (y.time ?? "")).localeCompare(x.date + (x.time ?? ""))).slice(0, 15);
   }, [db, query]);
 
-  if (!db) return <PageSkeleton />;
+  if (!db) return <PageSkeleton label="Carregando agenda" />;
 
   const proOf = (id?: string) => db.professionals.find((p) => p.id === id);
   const isHidden = (pid?: string) => hidden.has(pid ?? NO_PROFESSIONAL);
@@ -135,7 +137,10 @@ export default function Page() {
   // Dia por profissional: coluna larga o bastante para nome e sobrenome; no celular a grade rola na horizontal.
   const minCol = view === "week" ? Math.round(colW * 0.6) : colW;
   const gridCols = `56px repeat(${columns.length}, ${minCol}px)`;
-  const setStatus = (a: Appointment, s: Appointment["status"]) => void run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
+  const setStatus = async (a: Appointment, s: Appointment["status"]) => {
+    if (s === "cancelled" && a.status !== "cancelled" && !(await actions.confirmCancel(a, name(a)))) return;
+    await run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
+  };
   
   const apptCard = (a: Appointment & { lane: number; lanes: number }, col: Col) => {
     const who = name(a);
@@ -167,7 +172,7 @@ export default function Page() {
                 <Receipt aria-hidden className="size-3.5" strokeWidth={1.75} />
               </button>
             ) : null}
-            <StatusPopover status={a.status} who={who} onPick={(s) => setStatus(a, s)} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} />
+            <StatusPopover status={a.status} who={who} onPick={(s) => void setStatus(a, s)} onDelete={actions.canDelete ? () => void actions.remove(a) : undefined} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} />
           </div>
         )}
       </div>

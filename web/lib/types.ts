@@ -41,6 +41,8 @@ export interface PatientEvent {
     | "treatment_done" | "payment_received" | "appointment_scheduled";
   label: string;
   createdAt: string;
+  /** Evento de agendamento: sai da linha do tempo junto com o agendamento excluído. */
+  appointmentId?: string;
 }
 
 export interface Specialty { id: string; name: string }

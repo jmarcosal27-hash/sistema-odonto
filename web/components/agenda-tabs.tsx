@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { CalendarDays, CheckCheck, RotateCcw, Hourglass } from "lucide-react";
 import { cx } from "./ui";
 import { useDb, recallInfo, activePatients } from "@/lib/store";
-import { addDays, notStarted, todayISO } from "@/lib/format";
+import { agendaPending } from "@/lib/agenda";
 
 const TABS = [
   { href: "/agenda", label: "Calendário", icon: CalendarDays },
@@ -18,11 +18,11 @@ const TABS = [
 function useCounts(): Record<string, number> {
   const db = useDb();
   if (!db) return {};
-  const today = todayISO();
-  const live = db.appointments.filter((a) => a.status !== "cancelled");
+  // Mesma regra da aba Confirmar e da ficha do paciente (lib/agenda.ts): consulta passada sem desfecho + a confirmar.
+  const pending = agendaPending(db.appointments);
   return {
-    "/agenda": live.filter((a) => a.date === today && a.patientId && !notStarted(a) && ["to_confirm", "confirmed", "waiting"].includes(a.status)).length,
-    "/agenda/confirmar": live.filter((a) => a.patientId && a.status === "to_confirm" && notStarted(a) && a.date <= addDays(today, 2)).length,
+    "/agenda": pending.resolve.length,
+    "/agenda/confirmar": pending.total,
     "/agenda/retornos": activePatients(db).filter((p) => recallInfo(db, p)?.status === "pending").length,
     "/agenda/espera": db.waitlist.filter((w) => w.status === "waiting" || w.status === "contacted").length,
   };

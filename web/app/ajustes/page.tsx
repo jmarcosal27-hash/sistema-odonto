@@ -7,6 +7,9 @@ import { useDb, api } from "@/lib/store";
 import { Button, Card, Field, Input, PageSkeleton, Segmented, Select, cx } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { TeamCard } from "@/components/team-card";
+import { OnboardingProgress } from "@/components/onboarding-progress";
+import { MessageTemplatesCard } from "@/components/message-templates-card";
+import { McpCard } from "@/components/mcp-card";
 import type { Profile } from "@/lib/types";
 import { maskCpf } from "@/lib/format";
 import { logoFromFile } from "@/lib/files";
@@ -37,6 +40,8 @@ export default function Page() {
           <li><Link href="/ajustes/conta" className="inline-flex h-8 items-center rounded-md px-4 text-sm font-semibold text-ink-muted">Assinatura</Link></li>
         </ul>
       </nav>
+
+      <OnboardingProgress />
 
       <Card className="space-y-4">
         <h2 className="font-semibold">Seu perfil</h2>
@@ -84,6 +89,9 @@ export default function Page() {
       </Card>
 
       <TeamCard />
+
+      <MessageTemplatesCard />
+      <McpCard />
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Aparência</h2>

@@ -29,7 +29,7 @@ import { baseProcedureName, checkMovement, checkRule, sameRuleKey } from "./cash
 import { batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
 import type { BillingBatch, BillingItem, Insurer, InsurerPrice, OdontogramTeeth } from "./types";
-import { MAX_BLOCK_DAYS, prepareAppointment, toMin } from "./agenda";
+import { MAX_BLOCK_DAYS, canDeleteAppointment, prepareAppointment, toMin } from "./agenda";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -143,7 +143,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
     user = u;
     const { error: claimError } = await sb.rpc("claim_invites");
     if (claimError) return { status: "error", message: friendly(claimError).message };
-    const members = await q(sb.from("clinic_members").select("*").eq("user_id", user.id).eq("status", "active").limit(1));
+    // Ordem determinística (idêntica em middleware.ts e app/api/mcp-tokens): vínculo mais antigo, desempate por clinic_id.
+    const members = await q(sb.from("clinic_members").select("*").eq("user_id", user.id).eq("status", "active").order("created_at", { ascending: true }).order("clinic_id", { ascending: true }).limit(1));
     const first = (members as Row[])[0];
     if (!first) { known = null; return { status: "no-clinic", email: user.email ?? "" }; }
     m = first;
@@ -227,7 +228,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       guardian: (r.guardian as Patient["guardian"]) ?? undefined, referralSource: s(r.referral_source), notes: s(r.notes),
       recallEnabled: r.recall_enabled as boolean, insurerId: s(r.insurer_id), insuranceCard: s(r.insurance_card), insuranceValidUntil: s(r.insurance_valid_until), archived: !!r.archived_at || undefined, lastVisitAt: s(r.last_visit_at), createdAt: r.created_at as string,
     })),
-    events: (events as Row[]).map((r): PatientEvent => ({ id: r.id as string, patientId: r.patient_id as string, kind: r.kind as PatientEvent["kind"], label: r.label as string, createdAt: r.created_at as string })),
+    events: (events as Row[]).map((r): PatientEvent => ({ id: r.id as string, patientId: r.patient_id as string, kind: r.kind as PatientEvent["kind"], label: r.label as string, createdAt: r.created_at as string, appointmentId: s(r.appointment_id) })),
     customProcedures: (custom as Row[]).map((r): Procedure => ({ id: r.id as string, specialtyId: r.specialty_id as string, group: "Meus procedimentos", name: r.name as string, custom: true })),
     prices: Object.fromEntries((settings as Row[]).filter((r) => r.price_cents !== null).map((r) => [r.procedure_id as string, r.price_cents as number])),
     recallMonths: Object.fromEntries((settings as Row[]).filter((r) => r.recall_months !== null).map((r) => [r.procedure_id as string, r.recall_months as number])),
@@ -387,6 +388,15 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
     const { sb, session } = ctx();
     return q(sb.from("patient_events").insert({ clinic_id: session.clinicId, patient_id: patientId, kind, label }));
   };
+  /** Evento "Compromisso marcado" ligado ao agendamento (a exclusão leva o evento junto). Sem a migration 20261220000001, grava sem o vínculo. */
+  const evForAppointment = async (patientId: string, appointmentId?: string) => {
+    const { sb, session } = ctx();
+    const row = { clinic_id: session.clinicId, patient_id: patientId, kind: "appointment_scheduled", label: "Compromisso marcado" };
+    if (!appointmentId) return q(sb.from("patient_events").insert(row));
+    const res = await sb.from("patient_events").insert({ ...row, appointment_id: appointmentId });
+    if (res.error && (res.error.code === "PGRST204" || res.error.code === "42703")) return q(sb.from("patient_events").insert(row));
+    if (res.error) throw friendly(res.error);
+  };
   const touchVisit = async (patientId: string | undefined, date: string) => {
     if (!patientId) return;
     const { sb, db } = ctx();
@@ -534,13 +544,20 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
           procedures: (a.procedures ?? []).map((p) => ({ name: p.name, price_cents: p.priceCents, duration_minutes: p.durationMinutes, ...(p.procedureId ? { procedure_id: p.procedureId } : {}) })) };
         if (a.id) await q(sb.from("appointments").update(row).eq("id", a.id));
         else {
-          await q(sb.from("appointments").insert({ ...row, clinic_id: session.clinicId, dentist_id: session.userId }));
-          if (a.patientId) await ev(a.patientId, "appointment_scheduled", "Compromisso marcado");
+          const made = await q(sb.from("appointments").insert({ ...row, clinic_id: session.clinicId, dentist_id: session.userId }).select("id"));
+          if (a.patientId) await evForAppointment(a.patientId, (made as Row[] | null)?.[0]?.id as string | undefined);
         }
         if (a.patientId && a.status !== "cancelled" && a.date >= todayISO()) {
           await q(sb.from("waitlist_entries").update({ status: "placed" }).eq("patient_id", a.patientId).in("status", ["waiting", "contacted"]));
         }
         if (a.status === "done") await touchVisit(a.patientId, a.date);
+      }),
+      remove: (id: string) => run(async () => {
+        const { sb, session } = ctx();
+        if (!canDeleteAppointment(session.role)) throw new Error("Só o dono e a recepção excluem agendamentos. Use Cancelar consulta para liberar o horário.");
+        // Lançamentos financeiros feitos a partir dele ficam (treatments.appointment_id vira nulo no banco).
+        const rows = await q(sb.from("appointments").delete().eq("id", id).eq("clinic_id", session.clinicId).select("id"));
+        if (!rows?.length) throw new Error("Não foi possível excluir: agendamento não encontrado ou sem permissão.");
       }),
       setStatus: (id: string, status: Appointment["status"]) => run(async () => {
         const { sb, db } = ctx();

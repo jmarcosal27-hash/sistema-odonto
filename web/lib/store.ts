@@ -179,8 +179,8 @@ function guard(db: Db) {
   if (isReadOnly(db)) throw new Error("Seu acesso venceu. Seus dados continuam aqui para consulta; renove para voltar a registrar.");
 }
 
-const event = (db: Db, patientId: string, kind: PatientEvent["kind"], label: string) =>
-  db.events.push({ id: uid(), patientId, kind, label, createdAt: new Date().toISOString() });
+const event = (db: Db, patientId: string, kind: PatientEvent["kind"], label: string, appointmentId?: string) =>
+  db.events.push({ id: uid(), patientId, kind, label, createdAt: new Date().toISOString(), ...(appointmentId ? { appointmentId } : {}) });
 
 export function allProcedures(db: Db): Procedure[] {
   return [...BASE_PROCEDURES, ...db.customProcedures];
@@ -428,8 +428,9 @@ const localApi = {
         const existing = a.id && db.appointments.find((x) => x.id === a.id);
         if (existing) Object.assign(existing, a);
         else {
-          db.appointments.push({ ...a, id: uid() });
-          if (a.patientId) event(db, a.patientId, "appointment_scheduled", "Compromisso marcado");
+          const id = uid();
+          db.appointments.push({ ...a, id });
+          if (a.patientId) event(db, a.patientId, "appointment_scheduled", "Compromisso marcado", id);
         }
         if (a.patientId && a.status !== "cancelled" && a.date >= todayISO()) {
           const r = db.recall[a.patientId];
@@ -438,6 +439,19 @@ const localApi = {
           if (w) w.status = "placed";
         }
         if (a.status === "done") touchVisit(db, a.patientId, a.date);
+      });
+    },
+    /**
+     * Exclui o agendamento (some da agenda, da linha do tempo e dos contadores). Lançamentos financeiros
+     * já feitos a partir dele NÃO são apagados: só perdem o vínculo (como o `on delete set null` do banco).
+     */
+    async remove(id: string) {
+      commit((db) => {
+        guard(db);
+        if (!db.appointments.some((x) => x.id === id)) throw new Error("Agendamento não encontrado.");
+        db.appointments = db.appointments.filter((x) => x.id !== id);
+        db.events = db.events.filter((e) => e.appointmentId !== id);
+        db.treatments.forEach((t) => { if (t.appointmentId === id) { t.appointmentId = undefined; t.appointmentProcIndex = undefined; } });
       });
     },
     async setStatus(id: string, status: Appointment["status"]) {

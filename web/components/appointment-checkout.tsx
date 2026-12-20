@@ -26,6 +26,7 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
   const [force, setForce] = useState<Set<number>>(new Set());
   const [free, setFree] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
   const [off, setOff] = useState<Set<number>>(new Set()); // itens desmarcados na comanda
   const [editing, setEditing] = useState<number | null>(null);
   if (!db || !a.patientId) return null;
@@ -58,10 +59,14 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
   const pendingAny = procs.some((_, i) => !loggedOn[i] && !(anyLogged && cents[i] === 0));
   const closeFree = total === 0; // nada a cobrar: só encerra o agendamento, com confirmação
   const needsConfirm = closeFree && pendingAny;
-  const canSave = !invalid && (closeFree ? !needsConfirm || free : !received || !!method) && (pendingAny || a.status !== "done");
+  const canSave = !invalid && (pendingAny || a.status !== "done");
+  // Campo que falta: o botão fica ativo e o erro aparece escrito abaixo do campo (nada de botão mudo).
+  const methodMissing = !closeFree && received && !method;
+  const freeMissing = closeFree && needsConfirm && !free;
 
   const save = async () => {
     if (busy || !canSave) return;
+    if (methodMissing || freeMissing) { setTried(true); return; }
     setBusy(true);
     const performedAt = todayISO(); // recalculado no clique: a tela pode ter ficado aberta desde ontem
     let n = 0, methodLost = false;
@@ -193,14 +198,17 @@ export function AppointmentCheckout({ appointment: a, onClose }: { appointment: 
         </dl>
 
         {closeFree ? (
-          needsConfirm && <Toggle checked={free} onChange={setFree} label="Fechar sem cobrar" hint="Nada será lançado no caixa. Confirme para encerrar o atendimento sem valor." />
+          needsConfirm && <>
+            <Toggle checked={free} onChange={setFree} label="Fechar sem cobrar" hint="Nada será lançado no caixa. Confirme para encerrar o atendimento sem valor." />
+            {tried && freeMissing && <p role="alert" className="text-sm font-semibold text-danger">Marque &quot;Fechar sem cobrar&quot; para encerrar sem valor.</p>}
+          </>
         ) : (
           <div className="space-y-4">
             <Toggle checked={received} onChange={setReceived} label="Já recebi" hint="Entra no caixa e no financeiro agora. Desligado, fica como a receber." />
             {received && (
-              <Field label="Forma de pagamento" hint="Para parcelar, use o plano de tratamento do paciente.">
+              <Field label="Forma de pagamento" error={tried && methodMissing ? "Escolha a forma de pagamento." : undefined} hint="Para parcelar, use o plano de tratamento do paciente.">
                 {(id, d) => (
-                  <Select id={id} aria-describedby={d} required value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+                  <Select id={id} aria-describedby={d} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
                     <option value="" disabled>Selecione</option>
                     {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                   </Select>

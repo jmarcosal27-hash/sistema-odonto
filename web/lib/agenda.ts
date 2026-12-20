@@ -129,13 +129,80 @@ export function layoutLanes<T extends { start: number; end: number }>(items: T[]
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Busca por nome do paciente (sem acento nem caixa) ou telefone (só dígitos). */
-export function matchesPatient(patient: { fullName: string; phone?: string } | undefined, query: string) {
+/** Busca por nome do paciente (sem acento nem caixa), telefone ou CPF (só dígitos). */
+export function matchesPatient(patient: { fullName: string; phone?: string; cpf?: string } | undefined, query: string) {
   const q = query.trim();
   if (!q || !patient) return false;
   const digits = q.replace(/\D/g, "");
-  if (digits.length >= 3 && (patient.phone ?? "").replace(/\D/g, "").includes(digits)) return true;
+  if (digits.length >= 3 && ((patient.phone ?? "").replace(/\D/g, "").includes(digits) || (patient.cpf ?? "").replace(/\D/g, "").includes(digits))) return true;
   return plain(patient.fullName).includes(plain(q));
 }
 
 export const activeProfessionals = (list: Professional[]) => list.filter((p) => p.active);
+
+// ---------- Pendências do dia a dia: "Resolver" (consulta passada sem desfecho) e "Confirmar" ----------
+
+/** Situações em que o paciente ainda não teve desfecho (nem atendido, nem faltou, nem cancelado). */
+export const OPEN_STATUSES: AppointmentStatus[] = ["to_confirm", "confirmed", "waiting", "in_service"];
+
+type Slot = Pick<Appointment, "date" | "time" | "durationMinutes" | "status"> & { patientId?: string; kind?: Appointment["kind"] };
+
+const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/** O horário do compromisso já passou? Sem hora definida, só depois do dia inteiro. */
+export function hasEnded(a: Pick<Appointment, "date" | "time" | "durationMinutes">, now = new Date()): boolean {
+  const today = isoOf(now);
+  if (a.date !== today) return a.date < today;
+  if (!a.time) return false;
+  return toMin(a.time) + a.durationMinutes <= toMin(hhmm(now));
+}
+
+/** Consulta de paciente que já passou e segue sem Compareceu/Faltou (a confirmar, confirmada, na espera ou na cadeira). */
+export function needsOutcome(a: Slot, now = new Date()): boolean {
+  return !!a.patientId && a.kind !== "personal" && OPEN_STATUSES.includes(a.status) && hasEnded(a, now);
+}
+
+/** Ainda a confirmar e dentro da janela (padrão: hoje e os próximos 2 dias), sem ter começado. */
+export function needsConfirmation(a: Slot, now = new Date(), windowDays = 7): boolean {
+  if (!a.patientId || a.kind === "personal" || a.status !== "to_confirm" || needsOutcome(a, now)) return false;
+  const limit = new Date(now.getFullYear(), now.getMonth(), now.getDate() + windowDays);
+  return a.date <= isoOf(limit);
+}
+
+const byDateTime = <T extends { date: string; time?: string }>(x: T, y: T) => (x.date + (x.time ?? "")).localeCompare(y.date + (y.time ?? ""));
+
+/**
+ * Fonte única das pendências da agenda: o selo das abas, a aba Confirmar, a lista "Resolver"
+ * e a ficha do paciente usam este resultado (só muda o filtro por paciente).
+ */
+export function agendaPending<T extends Slot & { id: string }>(list: T[], now = new Date(), opts: { patientId?: string; confirmDays?: number } = {}) {
+  const mine = opts.patientId ? list.filter((a) => a.patientId === opts.patientId) : list;
+  const resolve = mine.filter((a) => needsOutcome(a, now)).sort(byDateTime);
+  const confirm = mine.filter((a) => needsConfirmation(a, now, opts.confirmDays)).sort(byDateTime);
+  return { resolve, confirm, total: resolve.length + confirm.length };
+}
+
+// ---------- Horário livre ----------
+
+export const DAY_START_MIN = 7 * 60;
+export const DAY_END_MIN = 22 * 60;
+
+/** Primeiro horário livre do dia (para o mesmo profissional), de `after` em diante, em passos de 15 min. */
+export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks">, q: { date: string; durationMinutes: number; professionalId?: string; id?: string; after?: string; step?: number }): string | null {
+  const step = q.step ?? 15;
+  const dur = Math.max(5, q.durationMinutes);
+  let start = Math.max(DAY_START_MIN, q.after ? Math.ceil(toMin(q.after) / step) * step : DAY_START_MIN);
+  for (; start + dur <= DAY_END_MIN; start += step) {
+    const time = fmtMin(start);
+    if (!findConflict(db, { id: q.id, date: q.date, time, durationMinutes: dur, status: "to_confirm", professionalId: q.professionalId })) return time;
+  }
+  return null;
+}
+
+// ---------- Exclusão ----------
+
+/** Quem pode excluir agendamento: dono e recepção. Sem papel conhecido (modo demonstração) vale como dono. */
+export function canDeleteAppointment(role: string | undefined | null): boolean {
+  return !role || role === "owner" || role === "receptionist";
+}

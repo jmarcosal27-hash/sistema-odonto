@@ -28,7 +28,9 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
   const ready = !!proc && regions.length > 0 && amountOk;
 
   const choose = (id: string) => { setProcId(id); setPrice(asMoney(priceOf(id))); };
+  const [tried, setTried] = useState(false);
   const add = () => {
+    setTried(true);
     if (!proc || !ready) return;
     onAdd({
       id: uid(), hof: true, hofFace: face, hofRegions: regions, hofMarks: marks, conditions: [], procedureId: proc.id, procedureName: proc.name,
@@ -39,9 +41,9 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
 
   return (
     <Modal open={open} onClose={onClose} title="Procedimento de HOF" subtitle="Região e desenho vêm do faceograma; aqui entram produto, valor e profissional."
-      footer={<><Button variant="ghost" onClick={onClose}>Fechar</Button><Button onClick={add} disabled={!ready}>Adicionar ao plano</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Fechar</Button><Button onClick={add}>Adicionar ao plano</Button></>}>
       <div className="space-y-4">
-        <Field label="Procedimento">{(id) => <Select id={id} value={procId} onChange={(e) => choose(e.target.value)}>{procs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}</Field>
+        <Field label="Procedimento" error={tried && !proc ? "Escolha um procedimento." : undefined}>{(id) => <Select id={id} value={procId} onChange={(e) => choose(e.target.value)}>{procs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}</Field>
         <div>
           <p className="mb-1.5 text-sm font-semibold">Região(ões)</p>
           {regions.length

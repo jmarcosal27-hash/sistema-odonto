@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { Button, Field, Input, ErrorNote } from "@/components/ui";
+import { Button, Field, PasswordInput, ErrorNote } from "@/components/ui";
 
 export default function NovaSenha() {
   const router = useRouter();
@@ -28,8 +28,8 @@ export default function NovaSenha() {
       <form className="w-full max-w-sm space-y-4 rounded-lg bg-surface-200 p-6 shadow-md" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <h1 className="text-lg font-bold">Criar nova senha</h1>
         <ErrorNote message={error} />
-        <Field label="Nova senha">{(id) => <Input id={id} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
-        <Field label="Repita a senha">{(id) => <Input id={id} type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />}</Field>
+        <Field label="Nova senha">{(id) => <PasswordInput id={id} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
+        <Field label="Repita a senha">{(id) => <PasswordInput id={id} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />}</Field>
         <Button type="submit" className="w-full" loading={busy}>Salvar senha</Button>
       </form>
     </main>

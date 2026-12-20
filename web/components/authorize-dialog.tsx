@@ -6,7 +6,7 @@ import { api, itemTotal, splitInstallments, PAYMENT_METHODS, regionLabel } from 
 import { money, todayISO } from "@/lib/format";
 import { PHASES } from "@/lib/catalog";
 import { Modal, Button, Field, Input, Select, Toggle } from "./ui";
-import { useAction } from "./toast";
+import { useAction, useToast } from "./toast";
 
 export function AuthorizeDialog({ db, budget, onClose }: { db: Db; budget: Budget; onClose: () => void }) {
   const plan = db.plans.find((p) => p.id === budget.planId);
@@ -17,6 +17,7 @@ export function AuthorizeDialog({ db, budget, onClose }: { db: Db; budget: Budge
   const [paidNow, setPaidNow] = useState(true);
   const [busy, setBusy] = useState(false);
   const run = useAction();
+  const toast = useToast();
   if (!plan) return null;
   const total = api.budgets.approvedTotal(db, budget.id, picked);
   const parts = splitInstallments(total, n);
@@ -26,8 +27,9 @@ export function AuthorizeDialog({ db, budget, onClose }: { db: Db; budget: Budge
     <Modal open onClose={onClose} wide title="Aprovar orçamento" subtitle="Escolha o que o paciente aprovou e como vai pagar. Os itens marcados viram atendimentos em andamento."
       footer={<>
         <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-        <Button disabled={!picked.length} loading={busy} onClick={async () => {
-          if (busy) return; // evita duplo clique criando parcelas duas vezes
+        <Button loading={busy} onClick={async () => {
+          if (busy) return;
+          if (!picked.length) { toast("Marque ao menos um item para aprovar.", "error"); return; } // evita duplo clique criando parcelas duas vezes
           setBusy(true);
           let ok = false;
           await run(async () => { await api.budgets.authorize(budget.id, picked, { installments: n, firstDue, method, paidNow }); ok = true; },

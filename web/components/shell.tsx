@@ -12,34 +12,38 @@ import { ToastProvider } from "./toast";
 import { HelpModal } from "./help-modal";
 import { Onboarding } from "./onboarding";
 import { useDb, api, isReadOnly, useRemoteState } from "@/lib/store";
+import { canAccess, homeFor } from "@/lib/roles";
+import { useOnboarding, percent } from "@/lib/onboarding";
 import { REMOTE, supabaseBrowser } from "@/lib/supabase/client";
 import { CreateClinic } from "./create-clinic";
 import { CommandPalette } from "./command-palette";
 import { ConfirmHost } from "./confirm";
 import { Logo, LogoIcon } from "./logo";
 
-// `sub` = item recuado sob o anterior. Tudo que é dinheiro fica no grupo "Financeiro".
+// `sub` = item recuado sob o anterior. Grupos por área de trabalho; o papel (clinic_members.role) filtra o que aparece (lib/roles.ts).
 type NavItem = { href: string; label: string; icon: typeof LayoutGrid; sub?: boolean };
 type NavGroup = { id: string; label: string; items: NavItem[] };
-// Grupos por proximidade de uso, separados por espaço e linha fina (sem cabeçalho): rotina clínica, dinheiro, retaguarda.
 const GROUPS: NavGroup[] = [
-  { id: "clinica", label: "Clínica", items: [
+  { id: "recepcao", label: "Recepção", items: [
     { href: "/agenda", label: "Agenda", icon: CalendarDays },
     { href: "/pacientes", label: "Pacientes", icon: Users },
-    { href: "/plano", label: "Plano de tratamento", icon: Stethoscope, sub: true },
-    { href: "/orcamentos", label: "Orçamentos", icon: FileText, sub: true },
-    { href: "/atendimentos", label: "Atendimentos", icon: ClipboardCheck, sub: true },
   ] },
-  { id: "dinheiro", label: "Vendas e financeiro", items: [
+  { id: "clinico", label: "Clínico", items: [
+    { href: "/plano", label: "Plano de tratamento", icon: Stethoscope },
+    { href: "/orcamentos", label: "Orçamentos", icon: FileText },
+    { href: "/atendimentos", label: "Atendimentos", icon: ClipboardCheck },
+    { href: "/protese", label: "Controle de prótese", icon: FlaskConical },
+  ] },
+  { id: "financeiro", label: "Financeiro", items: [
     { href: "/vendas", label: "Vendas", icon: Handshake },
     { href: "/caixa", label: "Caixa", icon: Wallet },
     { href: "/financeiro", label: "Financeiro", icon: BarChart3 },
     { href: "/convenios", label: "Convênios", icon: IdCard },
-  ] },
-  { id: "retaguarda", label: "Retaguarda", items: [
-    { href: "/protese", label: "Controle de prótese", icon: FlaskConical },
-    { href: "/tabela", label: "Tabela de preços", icon: Tags },
     { href: "/indicadores", label: "Indicadores", icon: TrendingUp },
+  ] },
+  { id: "configuracoes", label: "Configurações", items: [
+    { href: "/tabela", label: "Tabela de preços", icon: Tags },
+    { href: "/ajustes", label: "Ajustes", icon: Settings },
   ] },
 ];
 // Barra inferior do celular: o que a recepção e o dentista abrem o dia inteiro.
@@ -69,6 +73,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const [onboard, setOnboard] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [search, setSearch] = useState(false);
+  const role = remote?.status === "ready" ? remote.session.role : undefined;
+  const { progress, dismissBalloon } = useOnboarding();
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => canAccess(role, it.href)) })).filter((g) => g.items.length);
+  const tabs = TABS.filter((it) => canAccess(role, it.href));
   const theme = db?.profile.theme ?? "system";
   const wide = path.startsWith("/agenda");
   const maxW = wide ? "max-w-none" : "max-w-[68rem]";
@@ -124,7 +132,7 @@ export function Shell({ children }: { children: ReactNode }) {
   if (path.endsWith("/imprimir") || path.startsWith("/entrar") || path.startsWith("/auth") || path === "/privacidade" || path === "/termos") return <ToastProvider>{children}</ToastProvider>;
   if (remote?.status === "no-clinic") return <ToastProvider><CreateClinic email={remote.email} /></ToastProvider>;
   if (remote?.status === "error") return <ToastProvider><main className="grid min-h-dvh place-items-center p-6 text-center"><div className="space-y-3"><p className="font-semibold">{remote.message}</p><a href="/entrar" className="font-semibold text-brand">Entrar de novo</a></div></main></ToastProvider>;
-  const todayLong = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const todayLong = !mounted ? "" : new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const patientId = path.match(/^\/pacientes\/([^/]+)$/)?.[1];
   const title = (mounted && patientId && db?.patients.find((p) => p.id === patientId)?.fullName) || (TITLES.find(([p]) => path.startsWith(p))?.[1] ?? "SmillicOS");
   const nextTheme = theme === "dark" ? "light" : "dark";
@@ -135,14 +143,16 @@ export function Shell({ children }: { children: ReactNode }) {
     <nav aria-label="Principal" className="flex flex-col h-full">
       <div className="px-3 pt-4 pb-3"><Logo width={136} /></div>
       <div className="flex-1 overflow-y-auto px-3">
-        {GROUPS.map((g, i) => (
-          <ul key={g.id} aria-label={g.label} className={cx("space-y-0.5 py-2", i > 0 && "border-t border-rail-line", !mounted && "invisible")}>
+        {groups.map((g, i) => (
+          <div key={g.id} className={cx("py-2", i > 0 && "border-t border-rail-line", !mounted && "invisible")}>
+          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-rail-muted">{g.label}</p>
+          <ul aria-label={g.label} className="space-y-0.5">
             {g.items.map((it) => <li key={it.href}><NavLink it={it} path={path} /></li>)}
           </ul>
+          </div>
         ))}
       </div>
       <div className="mx-2 px-0 py-3 border-t border-rail-line space-y-0.5">
-        <NavLink it={{ href: "/ajustes", label: "Ajustes", icon: Settings }} path={path} />
         <button type="button" onClick={() => { setDrawer(false); setHelp(true); }} className="flex w-full items-center gap-3 rounded-md px-3 h-11 text-sm text-rail-ink transition-colors duration-150 hover:bg-rail-hover">
           <CircleHelp aria-hidden className="size-[18px]" />Como funciona
         </button>
@@ -193,23 +203,23 @@ export function Shell({ children }: { children: ReactNode }) {
               Seu acesso venceu. Tudo continua visível, mas para registrar algo novo é preciso <Link href="/ajustes/conta" className="font-semibold underline">renovar</Link>.
             </div>
           )}
-          {db && !db.profile.onboardingDone && path === "/agenda" && (
-            <div className={`mx-4 lg:mx-auto lg:w-[calc(100%-4rem)] ${maxW.replace("max-w-","lg:max-w-")} mt-4 relative flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface-200 py-3 pl-4 pr-14 shadow-lift`}>
+          {db && mounted && progress && !db.profile.onboardingDone && !progress.balloonDismissed && path === "/agenda" && canAccess(role, "/ajustes") && (
+            <div role="region" aria-label="Primeiros passos" className={`mx-4 lg:mx-auto lg:w-[calc(100%-4rem)] ${maxW.replace("max-w-","lg:max-w-")} mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface-200 px-4 py-3 shadow-lift`}>
               <div className="flex-1 min-w-48">
-                <p className="text-sm font-semibold">Deixe o sistema com a sua cara</p>
-                <p className="text-xs text-ink-muted">Quatro perguntas rápidas e você já sai montando o primeiro plano.</p>
+                <p className="text-sm font-semibold">{progress.done.length ? `Primeiros passos: ${percent(progress)}% concluído` : "Deixe o sistema com a sua cara"}</p>
+                <p className="text-xs text-ink-muted">Seis passos rápidos, todos opcionais. Dá para parar e retomar em Ajustes.</p>
               </div>
-              <button type="button" onClick={() => setOnboard(true)} className="rounded-md bg-brand text-on-brand h-11 px-5 text-sm font-semibold shadow-[var(--so-btn-shine),0_1px_2px_rgba(31,27,46,0.2)] transition-colors duration-200 hover:bg-brand-hover">Começar</button>
-              <button type="button" aria-label="Dispensar" onClick={() => api.account.updateProfile({ onboardingDone: true })} className="absolute right-1.5 top-1.5 sm:top-1/2 sm:-translate-y-1/2 grid size-11 place-items-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-surface-300"><X aria-hidden className="size-4" /></button>
+              <button type="button" onClick={() => setOnboard(true)} className="rounded-md bg-brand text-on-brand h-11 px-5 text-sm font-semibold shadow-[var(--so-btn-shine),0_1px_2px_rgba(31,27,46,0.2)] transition-colors duration-200 hover:bg-brand-hover">{progress.done.length ? "Continuar" : "Começar"}</button>
+              <button type="button" onClick={dismissBalloon} className="h-11 rounded-md px-4 text-sm font-semibold text-ink-muted transition-colors duration-150 hover:bg-surface-300">Agora não</button>
             </div>
           )}
 
-          <main id="conteudo" key={path} className={`so-enter flex-1 w-full mx-auto ${wide ? "max-w-none px-3 lg:px-4 pb-24 lg:pb-4 pt-3 lg:pt-4" : "max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12 pt-5 lg:pt-7"}`}>{children}</main>
+          <main id="conteudo" key={path} className={`so-enter flex-1 w-full mx-auto ${wide ? "max-w-none px-3 lg:px-4 pb-24 lg:pb-4 pt-3 lg:pt-4" : "max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12 pt-5 lg:pt-7"}`}>{role && !canAccess(role, path) ? <NoAccess home={homeFor(role)} /> : children}</main>
         </div>
       </div>
       <nav aria-label="Atalhos" className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-200/90 shadow-[0_-8px_24px_-12px_rgba(31,27,46,0.14)] backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
-        <ul className="grid grid-cols-4">
-          {TABS.map((it) => {
+        <ul className={tabs.length === 3 ? "grid grid-cols-4" : "grid grid-cols-3"}>
+          {tabs.map((it) => {
             const on = isActive(path, it.href);
             const Icon = it.icon;
             return (
@@ -254,4 +264,14 @@ function IconBtn({ label, onClick, children, className }: { label: string; onCli
 async function logout() {
   if (REMOTE) await supabaseBrowser().auth.signOut({ scope: "local" });
   window.location.href = REMOTE ? "/entrar" : "/";
+}
+
+function NoAccess({ home }: { home: string }) {
+  return (
+    <div role="alert" className="mx-auto max-w-md space-y-3 py-16 text-center">
+      <h2 className="text-lg font-semibold">Sem acesso a esta tela</h2>
+      <p className="text-sm text-ink-muted">Seu perfil na clínica não inclui esta área. Peça ao dono da clínica se precisar dela.</p>
+      <Link href={home} className="inline-flex h-11 items-center rounded-md bg-brand px-5 text-sm font-semibold text-on-brand">Voltar ao início</Link>
+    </div>
+  );
 }

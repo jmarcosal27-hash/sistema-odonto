@@ -1,9 +1,9 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Banknote, CalendarDays, Clock, Plus, Stethoscope, Timer, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Banknote, CalendarDays, Clock, Plus, Stethoscope, Timer, Trash2, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
 import type { Appointment, AppointmentKind, AppointmentProcedure, AppointmentStatus } from "@/lib/types";
-import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, procedureTotals, repeatDates } from "@/lib/agenda";
+import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, nextFreeSlot, procedureTotals, repeatDates } from "@/lib/agenda";
 import { allProcedures, api, useDb } from "@/lib/store";
 import { dateBR, money, parseMoney, todayISO, plural } from "@/lib/format";
 import { Modal, Button, Field, Input, Segmented, Select, Textarea, ErrorNote, cx } from "./ui";
@@ -11,6 +11,8 @@ import { StatusCheck } from "./agenda-status";
 import { PatientPicker } from "./patient-picker";
 import { PatientForm } from "./patient-form";
 import { useToast } from "./toast";
+import { ask } from "./confirm";
+import { useAppointmentActions } from "./appointment-actions";
 
 const DURATIONS = [15, 30, 45, 60, 90];
 const FLOW: AppointmentStatus[] = ["to_confirm", "confirmed", "waiting", "in_service", "done"];
@@ -38,6 +40,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
 }) {
   const db = useDb();
   const toast = useToast();
+  const actions = useAppointmentActions();
   const [a, setA] = useState<Partial<Appointment>>(() => editing ?? {
     kind: "consultation", date: todayISO(), durationMinutes: 30, status: "to_confirm",
     ...Object.fromEntries(Object.entries(preset ?? {}).filter(([, v]) => v !== undefined)),
@@ -79,6 +82,13 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, a.time, a.status, a.professionalId, a.date, duration, repeat, weekly, every, times, editing?.id]);
 
+  // Próximo horário livre para o mesmo profissional (sugestão quando falta horário ou há conflito).
+  const suggestion = useMemo(() => {
+    if (!db || !a.date) return null;
+    return nextFreeSlot(db, { date: a.date, durationMinutes: duration, professionalId: a.professionalId, id: editing?.id, after: a.time });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db, a.date, a.time, a.professionalId, duration, editing?.id, a.kind]);
+
   if (!db) return null;
   const set = (p: Partial<Appointment>) => setA((x) => ({ ...x, ...p }));
   const setRow = (k: number, p: Partial<Row>) => setRows((r) => r.map((x) => (x.k === k ? { ...x, ...p } : x)));
@@ -95,6 +105,9 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
   const save = async () => {
     setTried(true); setError(null);
     if (missing || !a.date) return fail("dados");
+    // Cancelar é só mudar a situação, com confirmação.
+    if (a.status === "cancelled" && editing && editing.status !== "cancelled" && !(await actions.confirmCancel(a, a.patientId ? db.patients.find((p) => p.id === a.patientId)?.fullName : a.title))) return;
+    if (!a.time && a.status !== "cancelled" && !(await ask({ title: "Sem horário definido", body: `Este compromisso ficará "a definir" e não aparece na grade da agenda até ter horário.${suggestion ? ` O próximo horário livre é ${suggestion}.` : ""}`, confirmLabel: "Salvar sem horário", cancelLabel: "Voltar e definir" }))) { setTab("dados"); return; }
     if (rows.some((r) => r.name.trim() && !(Number(r.minutes) >= 1))) return fail("dados", "Informe a duração de cada procedimento (em minutos).");
     if (repeat && !editing && (!(Number(times) >= 2) || Number(times) > MAX_REPEAT)) return fail("mais", `Repita de 2 a ${MAX_REPEAT} vezes.`);
     if (conflicts.length && !a.forced) return setError(`${conflicts[0].text}${conflicts.length > 1 ? ` (e mais ${plural(conflicts.length - 1, "data", "datas")} da série)` : ""} Marque "Forçar encaixe" para marcar mesmo assim.`);
@@ -116,7 +129,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
   return (
     <>
       <Modal open={open} onClose={onClose} wide title="Atendimento" subtitle={editing ? "Editar compromisso" : "Novo compromisso"}
-        footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={() => void save()}>{editing ? "Salvar" : dates.length > 1 ? `Marcar ${dates.length}` : "Marcar"}</Button></>}>
+        footer={<>{editing && actions.canDelete && <Button variant="danger" className="mr-auto" onClick={() => void actions.remove(editing).then((ok) => { if (ok) onClose(); })}><Trash2 aria-hidden className="size-4" />Excluir agendamento</Button>}<Button variant="ghost" onClick={onClose}>Fechar</Button><Button onClick={() => void save()}>{editing ? "Salvar" : dates.length > 1 ? `Marcar ${dates.length}` : "Marcar"}</Button></>}>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <button type="button" onClick={onClose} className="-ml-2 inline-flex h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-ink-muted hover:bg-surface-300 hover:text-ink"><ArrowLeft aria-hidden className="size-4" />Voltar</button>
           <ErrorNote message={error} />
@@ -134,7 +147,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
             options={[{ value: "consultation", label: "Consulta" }, { value: "return", label: "Retorno" }, { value: "personal", label: "Pessoal" }]} />
             {personal
               ? <Field label="Descrição" error={tried && missing ? "Dê um nome ao compromisso." : undefined}>{(id, d) => <Input id={id} aria-describedby={d} className="px-4" value={a.title ?? ""} onChange={(e) => set({ title: e.target.value })} placeholder="Ex.: curso, reunião, banco" />}</Field>
-              : <PatientPicker patients={db.patients} value={a.patientId} onChange={(v) => set({ patientId: v })} onCreate={setNewPatient} invalid={tried && missing} icon={<UserRound />} />}
+              : <PatientPicker patients={db.patients} value={a.patientId} onChange={(v) => set({ patientId: v })} onCreate={setNewPatient} error={tried && missing ? "Escolha um paciente." : undefined} icon={<UserRound />} />}
             {db.professionals.length > 0 && (
               <Field label="Profissional">
                 {(id) => (
@@ -146,9 +159,13 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
               </Field>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Data">{(id) => <Ico icon={CalendarDays}><Input id={id} className="pl-10" type="date" value={a.date ?? ""} onChange={(e) => set({ date: e.target.value })} /></Ico>}</Field>
+              <Field label="Data" error={tried && !a.date ? "Informe a data." : undefined}>{(id, d) => <Ico icon={CalendarDays}><Input id={id} aria-describedby={d} className="pl-10" type="date" value={a.date ?? ""} onChange={(e) => set({ date: e.target.value })} /></Ico>}</Field>
               <Field label="Horário" hint="Em branco = a definir">{(id, d) => <Ico icon={Clock}><Input id={id} aria-describedby={d} className="pl-10" type="time" step={300} value={a.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined })} /></Ico>}</Field>
             </div>
+            {!a.time && a.status !== "cancelled" && (
+              <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warning-soft px-3 py-2 text-sm"><TriangleAlert aria-hidden className="size-4 shrink-0" /><span><strong className="font-semibold">Sem horário definido.</strong> O compromisso fica fora da grade da agenda.</span>
+                {suggestion && <button type="button" onClick={() => set({ time: suggestion })} className="min-h-9 rounded-md px-2 font-semibold text-brand hover:underline">Usar {suggestion} (próximo livre)</button>}</p>
+            )}
               </>}
               {t.id === "dados" && <>
 {!personal && (
@@ -227,6 +244,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
           {(conflicts.length > 0 || a.forced) && (
             <div role="status" className="space-y-2 rounded-md border-2 border-warning bg-warning-soft p-3 text-sm">
               {conflicts.length > 0 && <p className="flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{conflicts[0].text}{conflicts.length > 1 && ` Mais ${plural(conflicts.length - 1, "data", "datas")} da série também ${conflicts.length - 1 === 1 ? "bate" : "batem"}.`}</p>}
+              {conflicts.length > 0 && suggestion && suggestion !== a.time && <button type="button" onClick={() => set({ time: suggestion })} className="min-h-9 rounded-md px-1 font-semibold text-brand hover:underline">Usar {suggestion} (próximo livre{a.professionalId ? " deste profissional" : ""})</button>}
               <label className="flex min-h-10 items-center gap-2 font-medium"><input type="checkbox" className="size-5" checked={!!a.forced} onChange={(e) => set({ forced: e.target.checked })} />Forçar encaixe (marcar mesmo assim)</label>
             </div>
           )}

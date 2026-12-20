@@ -2,7 +2,7 @@
 
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
-import { CircleAlert, X } from "lucide-react";
+import { CircleAlert, Eye, EyeOff, X } from "lucide-react";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export { cx };
@@ -38,6 +38,24 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 export function Field({ label, error, hint, children, className }: { label: string; error?: string; hint?: string; children: (id: string, describedBy?: string) => ReactNode; className?: string }) {
   const id = useId();
   const descId = error || hint ? `${id}-desc` : undefined;
+  const addedDesc = useRef(false); // true só se ESTE componente acrescentou o id em aria-describedby
+  // O controle vem do render-prop: marca aria-invalid/aria-describedby mesmo quando quem chama não repassou.
+  useEffect(() => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (error) {
+      el.setAttribute("aria-invalid", "true");
+      if (descId && !(el.getAttribute("aria-describedby") ?? "").split(/\s+/).includes(descId)) { el.setAttribute("aria-describedby", [el.getAttribute("aria-describedby"), descId].filter(Boolean).join(" ")); addedDesc.current = true; }
+    } else if (addedDesc.current) {
+      // O erro sumiu: tira só o id que adicionamos (se a dica usa o mesmo id, ele continua válido e fica).
+      addedDesc.current = false;
+      if (!hint) {
+        const rest = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((x) => x && x !== `${id}-desc`);
+        if (rest.length) el.setAttribute("aria-describedby", rest.join(" ")); else el.removeAttribute("aria-describedby");
+      }
+      if (el.getAttribute("aria-invalid") === "true" && !el.hasAttribute("data-invalid-prop")) el.removeAttribute("aria-invalid");
+    } else if (el.getAttribute("aria-invalid") === "true" && !el.hasAttribute("data-invalid-prop")) el.removeAttribute("aria-invalid");
+  }, [error, hint, id, descId]);
   return (
     <div className={cx("flex flex-col gap-1.5", className)}>
       {/* Campo contornado: o rótulo "corta" a borda de cima, como nos formulários de referência. */}
@@ -45,7 +63,7 @@ export function Field({ label, error, hint, children, className }: { label: stri
         <label htmlFor={id} className="pointer-events-none absolute left-3 top-0 z-10 bg-surface-100 px-1.5 text-xs font-medium leading-4 text-ink-muted">{label}</label>
         {children(id, descId)}
       </div>
-      {error ? <p id={descId} className="flex items-start gap-1.5 text-sm font-semibold text-danger"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{error}</p>
+      {error ? <p id={descId} data-field-error data-for={id} role="alert" className="flex items-start gap-1.5 text-sm font-semibold text-danger"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{error}</p>
         : hint && <p id={descId} className="text-sm text-ink-muted">{hint}</p>}
     </div>
   );
@@ -56,7 +74,22 @@ const inputBase = "rounded-md border bg-surface-100 px-4 text-base text-ink shad
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ invalid, className, ...rest }, ref) {
-    return <input ref={ref} aria-invalid={invalid || undefined} className={cx(inputBase, width(className), /(^|\s)h-/.test(className ?? "") ? "" : "h-11", invalid ? "border-danger" : "border-border-strong", className)} {...rest} />;
+    return <input ref={ref} aria-invalid={invalid || undefined} data-invalid-prop={invalid || undefined} className={cx(inputBase, width(className), /(^|\s)h-/.test(className ?? "") ? "" : "h-11", invalid ? "border-danger" : "border-border-strong", className)} {...rest} />;
+  },
+);
+
+export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { invalid?: boolean }>(
+  function PasswordInput({ className, ...rest }, ref) {
+    const [shown, setShown] = useState(false);
+    return (
+      <div className="relative w-full">
+        <Input ref={ref} {...rest} type={shown ? "text" : "password"} className={cx("pr-12", className)} />
+        <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? "Ocultar senha" : "Mostrar senha"} aria-pressed={shown}
+          className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-md text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand">
+          {shown ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+        </button>
+      </div>
+    );
   },
 );
 
@@ -145,9 +178,10 @@ export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cx("animate-pulse rounded-md bg-surface-300", className)} />;
 }
 
-export function PageSkeleton() {
+export function PageSkeleton({ label = "Carregando" }: { label?: string } = {}) {
   return (
-    <div role="status" aria-label="Carregando" className="space-y-4">
+    <div role="status" aria-label={label} className="space-y-4">
+      <p className="text-sm font-semibold text-ink-muted">{label}…</p>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div>
       <Skeleton className="h-64" />
     </div>
@@ -199,12 +233,12 @@ export function Modal({ open, onClose, title, subtitle, children, footer, wide }
     const entry: ModalEntry | null = rootRef.current ? { root: rootRef.current } : null;
     if (entry) { modalStack.push(entry); syncInert(); }
     const first = node?.querySelector<HTMLElement>("input, select, textarea, button:not([data-close])");
-    first?.focus();
+    (first ?? node)?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (entry && modalStack[modalStack.length - 1] !== entry) return;
       if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab" && node) {
-        const f = Array.from(node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"));
+        const f = Array.from(node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")).filter((x) => x !== node);
         if (!f.length) return;
         const a = f[0], z = f[f.length - 1];
         if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
@@ -212,8 +246,26 @@ export function Modal({ open, onClose, title, subtitle, children, footer, wide }
       }
     };
     document.addEventListener("keydown", onKey);
+    // Erro de campo novo (envio vazio): leva o foco ao primeiro campo com problema, sem fechar a janela.
+    const obs = node ? new MutationObserver((muts) => {
+      if (entry && modalStack[modalStack.length - 1] !== entry) return;
+      const added = muts.flatMap((m) => Array.from(m.addedNodes)).filter((n): n is HTMLElement => n instanceof HTMLElement);
+      const err = added.map((n) => (n.matches("[data-field-error]") ? n : n.querySelector<HTMLElement>("[data-field-error]"))).find(Boolean);
+      if (!err) return;
+      const target = document.getElementById(err.dataset.for ?? "");
+      if (target && !(document.activeElement instanceof HTMLElement && target.parentElement?.contains(document.activeElement))) target.focus();
+    }) : null;
+    if (node) obs?.observe(node, { childList: true, subtree: true });
+    // Foco não escapa da janela (ex.: clique fora ou Tab vindo do navegador).
+    const onFocusIn = (e: FocusEvent) => {
+      if (entry && modalStack[modalStack.length - 1] !== entry) return;
+      if (node && e.target instanceof Node && !node.contains(e.target)) (node.querySelector<HTMLElement>("input, select, textarea, button:not([data-close])") ?? node).focus();
+    };
+    document.addEventListener("focusin", onFocusIn);
     const unlock = lockBodyScroll();
     return () => {
+      obs?.disconnect();
+      document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("keydown", onKey);
       unlock();
       if (entry) { modalStack.splice(modalStack.indexOf(entry), 1); syncInert(); }
@@ -224,8 +276,8 @@ export function Modal({ open, onClose, title, subtitle, children, footer, wide }
   // Portal no body: o modal nunca fica preso a um ancestral com transform/animação (causava caixa deslocada e cortada).
   return createPortal(
     <div ref={rootRef} data-modal-root className="fixed inset-0 z-50 flex items-end sm:items-center justify-center so-fade bg-brand-ink/50 backdrop-blur-sm p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className={cx("so-pop w-full max-h-[92dvh] flex flex-col rounded-t-lg sm:rounded-lg border border-border bg-surface-200 shadow-md", wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        className={cx("so-pop outline-none w-full max-h-[92dvh] flex flex-col rounded-t-lg sm:rounded-lg border border-border bg-surface-200 shadow-md", wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
         <header className="flex items-start justify-between gap-4 pl-5 pr-3 pt-3.5 pb-3 border-b border-border">
           <div>
             <h2 id={titleId} className="pt-1.5 text-lg font-semibold tracking-[-0.015em]">{title}</h2>

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { TriangleAlert } from "lucide-react";
+import { findDuplicates } from "@/lib/patient-match";
 import type { Patient } from "@/lib/types";
 import { api, useDb } from "@/lib/store";
 import { isValidCpf, maskCep, maskCpf, maskPhone } from "@/lib/format";
@@ -20,9 +23,11 @@ export function PatientForm({ open, onClose, initial, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [cepLoading, setCepLoading] = useState(false);
   const run = useAction();
-  const insurers = (useDb()?.insurers ?? []).filter((i) => i.active || i.id === f.insurerId);
+  const db = useDb();
+  const [dups, setDups] = useState<ReturnType<typeof findDuplicates<Patient>> | null>(null);
+  const insurers = (db?.insurers ?? []).filter((i) => i.active || i.id === f.insurerId);
   const editing = initial && "id" in initial;
-  const set = (patch: Partial<Patient>) => setF((x) => ({ ...x, ...patch }));
+  const set = (patch: Partial<Patient>) => { if ("fullName" in patch || "phone" in patch || "cpf" in patch) setDups(null); setF((x) => ({ ...x, ...patch })); };
   const setAddr = (patch: Partial<NonNullable<Patient["address"]>>) => setF((x) => ({ ...x, address: { ...x.address, ...patch } }));
 
   const lookupCep = async (cep: string) => {
@@ -42,8 +47,14 @@ export function PatientForm({ open, onClose, initial, onSaved }: {
     if (!f.fullName?.trim()) e.fullName = "Informe o nome.";
     if (f.cpf && !isValidCpf(f.cpf)) e.cpf = "CPF inválido.";
     if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) e.email = "E-mail inválido.";
+    // Paciente repetido: CPF igual bloqueia; nome (e telefone) parecido avisa uma vez antes de salvar.
+    const found = f.fullName?.trim() ? findDuplicates(db?.patients ?? [], { id: editing ? (initial as Patient).id : undefined, fullName: f.fullName, phone: f.phone, cpf: f.cpf }) : [];
+    const sameCpf = found.find((d) => d.reason === "cpf");
+    if (sameCpf && !e.cpf) e.cpf = `Já existe um paciente com esse CPF: ${sameCpf.patient.fullName}.`;
     setErrors(e);
     if (Object.keys(e).length) return;
+    const soft = found.filter((d) => d.reason !== "cpf");
+    if (soft.length && dups === null) { setDups(soft); return; }
     setSaving(true); setFormError(null);
     const data = { ...f, fullName: f.fullName!.trim(), guardian: showGuardian ? f.guardian : undefined };
     try {
@@ -63,9 +74,20 @@ export function PatientForm({ open, onClose, initial, onSaved }: {
 
   return (
     <Modal open={open} onClose={onClose} wide title={editing ? "Editar paciente" : "Novo paciente"} subtitle="Só o nome é obrigatório. O resto pode ser completado depois."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={save} loading={saving}>{editing ? "Salvar alterações" : "Cadastrar"}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={save} loading={saving}>{editing ? "Salvar alterações" : dups?.length ? "Cadastrar mesmo assim" : "Cadastrar"}</Button></>}>
       <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <ErrorNote message={formError} />
+        {dups && dups.length > 0 && (
+          <div role="alert" className="space-y-2 rounded-md border-2 border-warning bg-warning-soft p-3 text-sm">
+            <p className="flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{dups.length === 1 ? "Já existe um paciente parecido." : `Já existem ${dups.length} pacientes parecidos.`} Confira antes de {editing ? "salvar" : "cadastrar de novo"}.</p>
+            <ul className="space-y-1">
+              {dups.slice(0, 3).map((d) => (
+                <li key={d.patient.id}><Link href={`/pacientes/${d.patient.id}`} target="_blank" className="font-semibold text-brand underline">{d.patient.fullName}</Link>{d.patient.phone ? ` · ${d.patient.phone}` : ""} <span className="text-ink-muted">({d.text})</span></li>
+              ))}
+            </ul>
+            <p className="text-ink-muted">Se for outra pessoa, use o botão &quot;{editing ? "Salvar alterações" : "Cadastrar mesmo assim"}&quot;.</p>
+          </div>
+        )}
         <fieldset className="grid gap-3 sm:grid-cols-2">
           <legend className="text-sm font-semibold text-ink mb-2 sm:col-span-2">Identificação</legend>
           <Field label="Nome completo" error={errors.fullName} className="sm:col-span-2">

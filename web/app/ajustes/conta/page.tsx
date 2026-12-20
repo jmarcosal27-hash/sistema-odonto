@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useDb, isReadOnly, useRemoteState } from "@/lib/store";
 import { REMOTE, supabaseBrowser } from "@/lib/supabase/client";
 import { dateBR } from "@/lib/format";
-import { Button, Card, PageSkeleton, Badge, Modal, Field, Input, ErrorNote } from "@/components/ui";
+import { Button, Card, PageSkeleton, Badge, Modal, Field, Input, PasswordInput, ErrorNote } from "@/components/ui";
 import { useToast } from "@/components/toast";
 
 export default function Page() {
@@ -110,7 +110,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
         <ErrorNote message={error} />
         <p className="text-sm">Antes, baixe uma cópia em Ajustes › Seus dados.</p>
         <Field label="Digite EXCLUIR para confirmar">{(id) => <Input id={id} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />}</Field>
-        <Field label="Sua senha">{(id) => <Input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />}</Field>
+        <Field label="Sua senha">{(id) => <PasswordInput id={id} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />}</Field>
       </div>
     </Modal>
   );

@@ -53,7 +53,7 @@ export function ToothDialog({ db, tooth, open, onClose, conditions, onAdd, onCon
   }, [q, procs]);
 
   const reset = () => { setQ(""); setChosen(null); setPrice(""); setCreating(false); setQty("1"); setRegion(""); };
-  const close = () => { reset(); onClose(); };
+  const close = () => { reset(); setTried(false); onClose(); };
 
   const choose = (id: string | undefined, name: string) => {
     setChosen({ id, name });
@@ -63,7 +63,10 @@ export function ToothDialog({ db, tooth, open, onClose, conditions, onAdd, onCon
     setPhase(urgent ? "urgency" : /faceta|clare|lente/i.test(name) ? "esthetic" : /profil|raspag|selante|flúor/i.test(name) ? "oral_prep" : "rehab");
   };
 
+  const [tried, setTried] = useState(false);
+  const [createTried, setCreateTried] = useState(false);
   const add = () => {
+    setTried(true);
     if (!chosen) return;
     const quantity = Math.max(1, Math.min(99, Number(qty) || 1));
     onAdd({ id: uid(), tooth, region: tooth ? undefined : region || undefined, conditions, procedureId: chosen.id, procedureName: chosen.name, phase, priceCents: parseMoney(price), quantity });
@@ -75,7 +78,7 @@ export function ToothDialog({ db, tooth, open, onClose, conditions, onAdd, onCon
   return (
     <Modal open={open} onClose={close} wide title={tooth ? `Dente ${tooth}` : "Procedimento geral"}
       subtitle={tooth ? toothName(tooth) : "Para itens que não são de um dente específico (limpeza, consulta, exames)."}
-      footer={<><Button variant="ghost" onClick={close}>Fechar</Button><Button onClick={add} disabled={!chosen}>Adicionar ao plano</Button></>}>
+      footer={<><Button variant="ghost" onClick={close}>Fechar</Button><Button onClick={add}>Adicionar ao plano</Button></>}>
       <div className="space-y-6">
         {tooth && (
           <fieldset className="space-y-4">
@@ -106,7 +109,7 @@ export function ToothDialog({ db, tooth, open, onClose, conditions, onAdd, onCon
           <h3 className="text-sm font-semibold">Tratamento</h3>
           {!chosen ? (
             <div className="space-y-2">
-              <Field label="Buscar procedimento">{(id) => <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou especialidade" />}</Field>
+              <Field label="Buscar procedimento" error={tried && !chosen ? "Escolha um procedimento na lista." : undefined}>{(id) => <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou especialidade" />}</Field>
               <p className="text-xs font-semibold text-ink-muted">{q ? `${results.length} encontrados` : "Os mais comuns"}</p>
               <ul className="max-h-60 overflow-y-auto divide-y divide-border rounded-md border border-border">
                 {results.map((p) => (
@@ -125,9 +128,11 @@ export function ToothDialog({ db, tooth, open, onClose, conditions, onAdd, onCon
               {!creating
                 ? <button type="button" onClick={() => setCreating(true)} className="min-h-11 text-sm font-semibold text-brand">+ Criar um procedimento</button>
                 : <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] items-end rounded-md bg-surface-300 p-3">
-                    <Field label="Nome">{(id) => <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} />}</Field>
+                    <Field label="Nome" error={createTried && q.trim().length < 3 ? "Dê um nome com ao menos 3 letras." : undefined}>{(id) => <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} />}</Field>
                     <Field label="Especialidade">{(id) => <Select id={id} value={newSpec} onChange={(e) => setNewSpec(e.target.value)}>{SPECIALTIES.filter((s) => HOF_ENABLED || s.id !== HOF_SPECIALTY_ID).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}</Field>
-                    <Button size="md" disabled={q.trim().length < 3} onClick={async () => {
+                    <Button size="md" onClick={async () => {
+                      setCreateTried(true);
+                      if (q.trim().length < 3) return;
                       const id = await run(() => api.catalog.createCustomProcedure(q.trim(), newSpec), "Procedimento criado.");
                       if (id) choose(id, q.trim());
                     }}>Criar</Button>

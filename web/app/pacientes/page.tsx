@@ -10,6 +10,7 @@ import { Avatar, Badge, Button, Card, Empty, Input, PageSkeleton, Segmented, Sel
 import { PatientForm } from "@/components/patient-form";
 import { useToast } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
+import { matchesPatientQuery } from "@/lib/patient-match";
 
 type Bucket = "all" | "in_treatment" | "open_budget" | "seen" | "new" | "birthday";
 const STATUS_BADGE = {
@@ -35,12 +36,11 @@ export default function Page() {
 
   const list = useMemo(() => {
     if (!db) return [];
-    const n = q.trim().toLowerCase(), digits = q.replace(/\D/g, "");
     return db.patients
       .filter((p) => !!p.archived === archived)
       .filter((p) => bucket === "all" || (bucket === "birthday" ? isBirthdayMonth(p) : patientStatus(db, p) === bucket))
       .filter((p) => !sex || p.sex === sex)
-      .filter((p) => !n || p.fullName.toLowerCase().includes(n) || (digits.length > 2 && ((p.phone ?? "").replace(/\D/g, "").includes(digits) || (p.cpf ?? "").replace(/\D/g, "").includes(digits))))
+      .filter((p) => matchesPatientQuery(p, q))
       .sort((a, b) => (sort === "az" ? a.fullName.localeCompare(b.fullName, "pt-BR") : b.createdAt.localeCompare(a.createdAt)));
   }, [db, bucket, q, sex, sort, archived]);
 
