@@ -21,8 +21,8 @@ Como rodar: `cd web && npm install && npm run dev` (modo demonstração, sem log
 | 11 | Filtros avançados | `87bd34e` | feito (sem filtros no MCP) |
 | 12 | Ponto de entrada único + lembrete e evento | `f5676a0` | feito (tela, local e nuvem; SQL não executado; sem MCP) |
 | 13 | Painel de chamada (TV) | `930db2e` | **parcial**: só no mesmo navegador |
-| 14 | Relatório de agendamentos | `85eca24` | feito, **sem remarcações** (sem histórico) |
-| 15 | Estoque | `66ca4fd` | **só a regra** (sem tela, banco ou acesso) |
+| 14 | Relatório de agendamentos | `85eca24` + `93c4a3f` | feito; remarcações contam a partir do início do registro (local e migration `20261224000001`) |
+| 15 | Estoque | `66ca4fd` + `5aa3376` | feito (tela, local, nuvem, migration `20261224000002` não aplicada); acesso dono e dentista; sem MCP |
 | 16 | Agendamento online | `0663059` | **só a regra** (sem rota pública, banco ou tela) |
 | 17 | Confirmação automática | `d7fb3f2` + `fe945ba` | **só a base simulada** (sem tela, banco ou envio) |
 
@@ -34,6 +34,15 @@ Como rodar: `cd web && npm install && npm run dev` (modo demonstração, sem log
 - **17 Confirmação:** contrato + provedor **simulado** + planejamento testado. Nada de rede, nada de credencial. Sem tela nem fila gravada, para ninguém confundir simulação com mensagem real. Corrigi o comentário de `needsConfirmation` (dizia 2 dias; o padrão sempre foi 7, e mudei só o comentário para não alterar as contagens da tela).
 
 Ordem sugerida agora: revisar tudo isto → aplicar e testar as migrations em banco de teste → decidir os acessos do estoque → só então pareamento da TV e agendamento online, cada um com revisão de segurança.
+
+## Rodada extra (depois do pedido "segue com tudo")
+
+- Histórico de remarcações (`93c4a3f`), estoque completo (`5aa3376`) e ferramenta MCP `relatorio_agenda` somente leitura (`f10b053`). Concluir lembrete na tela também entrou.
+- **Decisão minha, estoque:** acesso só para dono e dentista (recepção e financeiro não). Mude em `web/lib/roles.ts` se preferir.
+- `supabase/tests/estoque.sql` é só um **roteiro de cenários**, não um teste executável (não há Postgres aqui).
+- **Continuam fora, de propósito:** pareamento da TV por outro aparelho, rotas e banco do agendamento online, tela e fila de confirmação por WhatsApp (exposição pública ou risco de confundir simulação com envio real; exigem revisão de segurança).
+- **Continuam pendentes (menores):** vincular a sessão ao item do plano na tela, editar "só esta ocorrência" de uma série, MCP para lembretes/filtros, fuso da clínica.
+- Roteiro de teste: `replica/TESTE-GUIADO.md`.
 
 ## Decisões que eu tomei (as 8 perguntas abertas do Codex, respostas recomendadas)
 
@@ -54,7 +63,7 @@ Outras escolhas minhas:
 - Filtros **não são salvos** e não vão para a URL (evita agenda "vazia" sem motivo e dado pessoal em endereço).
 - Preferências visuais (largura, intervalo, cor por situação/profissional, painel aberto) ficam só no navegador (localStorage).
 - Linha de "agora" mudou de vermelho para violeta (regra do `DESIGN.md`); o `DESIGN.md` foi atualizado.
-- Dados locais do modo demonstração sobem para a versão 16 ao abrir (cria salas e feriados vazios); nada é apagado.
+- Dados locais do modo demonstração sobem para a versão 18 ao abrir (cria salas e feriados vazios); nada é apagado.
 
 ## Testes e verificação
 
@@ -68,7 +77,7 @@ Rodados ao final de **cada** pacote, e de novo no fim:
 
 ## O que NÃO foi aplicado/testado e você precisa saber
 
-- **Migrations** (`web/supabase/migrations/20261222000001…04` e `20261223000001`) estão só como arquivo. **Nunca foram executadas, nem em banco de teste.** Leia e teste num banco de teste antes de aplicar. O gatilho de disponibilidade (000001/000002) **recusa gravação** em horário ocupado, fora do expediente, em sala ocupada ou bloqueado, então vale testar com cuidado antes de produção. A ordem é: 20261222000001 → 02 → 03 → 04 → 20261223000001.
+- **Migrations** (`web/supabase/migrations/20261222000001…04` `20261223000001`, `20261224000001` e `20261224000002`) estão só como arquivo. **Nunca foram executadas, nem em banco de teste.** Leia e teste num banco de teste antes de aplicar. O gatilho de disponibilidade (000001/000002) **recusa gravação** em horário ocupado, fora do expediente, em sala ocupada ou bloqueado, então vale testar com cuidado antes de produção. A ordem é: 20261222000001 → 02 → 03 → 04 → 20261223000001 → 20261224000001 → 20261224000002.
 - A nuvem (`remote.ts`) só grava `working_hours`, `room_id`, `color` e `treatment_session` quando esses campos são usados, para o app continuar funcionando **antes** das migrations; depois de aplicá-las tudo passa a ser gravado. As listas de salas e feriados vêm vazias se a tabela ainda não existe.
 - Limites conhecidos do banco: não confere se `planItemId` da sessão pertence ao paciente; não bloqueia por feriado (regra só do app).
 - **Não feito dentro dos pacotes entregues:** fuso horário da clínica (o app ainda usa o do navegador); bloqueio por sala (`time_blocks.room_id`); editar "só esta / esta e as futuras" numa série; prevenção de reenvio duplicado da mesma série; campos novos (cor, série, sessão, filtros) nas ferramentas do MCP; extração `components/agenda-grid.tsx`; seletor de data maior para celular; teste Playwright visual; "sala obrigatória".

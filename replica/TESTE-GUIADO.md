@@ -1,0 +1,125 @@
+# Teste guiado da agenda (branch `melhorias-agenda`)
+
+Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esperado", anote o número do passo e me mande.
+
+## 0. Preparação
+
+1. Abra o terminal em `D:\PROJETOS IA\sistema-odonto\web` e rode `npm run dev` (ou use o servidor que eu deixei no ar em `http://localhost:3010`).
+2. Abra `http://localhost:3010/agenda` no Chrome. É o **modo demonstração**: dados só no seu navegador, nada vai para o Supabase.
+3. Para começar do zero, no Chrome aperte F12 → aba Application → Storage → "Clear site data". Reabra a agenda.
+   - Se não limpar, ainda existem dados de teste meus: profissional "Dra. Teste Expediente", "Sala 1", o lembrete "Ligar para o laboratorio" e a Marina em "Aguardando".
+4. Dica: use a janela do Chrome com pelo menos 1366 px de largura para o item 1 e reduza para ~390 px depois para o celular (F12 → ícone de celular).
+
+## 1. Layout da agenda (WP-01 a 05)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1.1 | Abra `/agenda` | A grade ocupa a largura toda e a altura útil; sem rolagem dupla; barra única com Dia / Semana / Mês / Programação, Bloquear, Adicionar e "Mais". |
+| 1.2 | Passe o mouse num cartão | Mostra o nome do paciente primeiro e detalhes (comanda) ao passar o mouse. Barra lateral colorida = profissional; fundo = situação. |
+| 1.3 | Passe o mouse num horário vazio | Aparece "+ Adicionar às HH:mm". Clique: o formulário abre com aquele dia/hora. |
+| 1.4 | Clique em "Mais" | Menu: Novo agendamento, Bloquear horário, Novo lembrete, Novo evento, Novo atendimento, Nova oportunidade de venda, Lista de espera. Esc fecha e devolve o foco. |
+| 1.5 | No painel lateral, abra "Configurações da agenda" | Largura, intervalo e cores. Mude e recarregue: continua como você deixou. |
+| 1.6 | Dia com aniversariante ou compromisso sem horário | Faixa no topo da coluna ("+N no dia" expande). Sem nada, a faixa não ocupa altura. |
+| 1.7 | Reduza a janela para ~390 px | Nada cortado; botões com tamanho de toque. |
+
+## 2. Expediente, salas, feriados (WP-06, 07, 09)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 2.1 | Painel → Profissionais → Gerenciar → edite um profissional e defina expediente (ex.: segunda 08–12 e 14–18) | Salva. Na grade, segunda 12–14 fica hachurada. |
+| 2.2 | Marque consulta na segunda às 12:30 para esse profissional | O formulário avisa "fora do expediente" e só salva com **Forçar encaixe**. |
+| 2.3 | Salas e cadeiras → crie "Sala 1" e "Sala 2" | Aparecem na lista; nome repetido é recusado. |
+| 2.4 | Marque duas consultas no mesmo horário na mesma sala, com profissionais diferentes | Conflito de sala avisado; encaixe consciente permite. |
+| 2.5 | Feriados e recessos → cadastre um dia como "Fechado" | A faixa mostra o feriado; marcar nesse dia pede encaixe consciente. |
+| 2.6 | Dia 25/12 | Natal aparece como aviso (feriado nacional só avisa, não fecha). |
+
+## 3. Série, cor e sessão (WP-08)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 3.1 | Novo agendamento → aba "Mais" → escolha uma cor | O cartão fica com essa cor de fundo. |
+| 3.2 | Marque "Sessão 2 de 4" | O cartão mostra "Sessão 2 de 4". Sessão 5 de 4 é recusada. |
+| 3.3 | Crie uma série semanal de 4 | As 4 datas aparecem. Se uma tiver conflito, **nada** é salvo e o texto mostra qual data. |
+
+## 4. Visões, URL e filtros (WP-10, 11)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 4.1 | Clique em Mês | Grade do mês com contagem e primeiros nomes; clicar num dia abre a visão Dia. |
+| 4.2 | Clique em Programação | Lista dos próximos 14 dias por data; "Horário a definir" separado. |
+| 4.3 | Veja a barra de endereço | `/agenda?view=month&date=AAAA-MM-DD`. Recarregue (F5): continua na mesma visão. |
+| 4.4 | Botão Voltar do navegador | Volta para a visão anterior. |
+| 4.5 | Digite na barra `/agenda?view=xyz&date=99` | Abre o Dia de hoje (valores inválidos são ignorados). |
+| 4.6 | Painel → Filtros → marque "A confirmar" | Selo "1"; só esses aparecem em todas as visões. "Limpar filtros" volta tudo. |
+| 4.7 | Filtro de paciente: digite o nome sem acento | Acha mesmo assim. Cancelados só com "Mostrar cancelados". |
+| 4.8 | Recarregue | Filtros **não** ficam salvos (de propósito). |
+
+## 5. Lembrete, evento e links diretos (WP-12)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 5.1 | Mais → Novo lembrete | Modal com 4 abas (Agendamento, Bloqueio, Lembrete, Evento). |
+| 5.2 | Título vazio → Salvar | Erro "Dê um título.". |
+| 5.3 | Marque "Dia inteiro" e salve | Aparece na faixa do dia. Clique nele: abre para editar; "Marcar como concluído" risca o texto. |
+| 5.4 | Evento sem horário e sem "Dia inteiro" | Erro pedindo horário. Fim antes do início também é recusado. |
+| 5.5 | Abra `/agenda?new=block` | Abre o bloqueio e o parâmetro some da barra. Valor desconhecido (`?new=abc`) não abre nada. |
+| 5.6 | Aba Agendamento ou Bloqueio dentro do modal | Fecha este e abre o fluxo antigo, igual a antes. |
+
+## 6. Chamada de pacientes (WP-13)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 6.1 | Abra um agendamento de hoje → aba Situação → "Aguardando" → Salvar | Situação muda. |
+| 6.2 | Aba **Chamada** | Paciente na lista. Escolha "Primeiro nome + inicial" e clique em Chamar. |
+| 6.3 | Pré-visualização embaixo | Mostra "Maria S." grande, e a sala/profissional. **Sem** telefone, CPF ou procedimento. |
+| 6.4 | "Abrir painel da TV" (nova aba), depois Chamar outro | A aba do painel atualiza sozinha em poucos segundos. |
+| 6.5 | "Só senha" | Mostra "Senha A00X", sem nome. |
+| 6.6 | Confira a situação do paciente | **Não** mudou ao chamar. |
+| 6.7 | Limpar chamadas | Painel volta a "Aguardando chamadas". |
+
+## 7. Relatório e remarcações (WP-14)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 7.1 | Aba **Relatório** | Cartões: Agendamentos, Atendidos, Faltas, Cancelamentos, Taxa de faltas, Ocupação, Horário livre, Remarcações. A tabela explica cada regra. |
+| 7.2 | Período que começa antes de hoje | Remarcações: **indisponível** (o registro só começa quando o app é aberto pela primeira vez nesta versão). |
+| 7.3 | Remarque uma consulta duas vezes (mude o dia, salve, mude de novo) | Com período a partir de hoje, Remarcações = **2**. |
+| 7.4 | Cancele uma consulta | Cancelamentos +1; **não** conta como remarcação. |
+| 7.5 | Data inicial depois da final | Mensagem de erro, sem números. |
+| 7.6 | Dois encaixes no mesmo horário | A ocupação não passa de 100%. |
+
+## 8. Estoque (WP-15)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 8.1 | Menu Clínico → **Estoque** | Tela vazia com "Novo material". |
+| 8.2 | Novo material "Luva M", unidade "un", mínimo 100 | Aparece com saldo 0 e alerta de estoque baixo. |
+| 8.3 | Entrada de lote: código A1, validade amanhã, quantidade 40 | Saldo 40. Selo "Vence em 1 d" e alerta "A vencer". |
+| 8.4 | Movimentar lote → Saída de 50 | Erro "Saldo insuficiente: o lote tem 40.". |
+| 8.5 | Saída de 15 | Saldo 25. |
+| 8.6 | Ajuste sem justificativa | Erro pedindo justificativa. Com justificativa, ajusta. |
+| 8.7 | Segundo lote B2 com validade longe | "Usar primeiro: lote A1" (vence antes). |
+| 8.8 | Lote com validade ontem | "Vencido"; saída é recusada, descarte só como ajuste. |
+| 8.9 | Quantidade 1,5 ou texto | Recusado (só inteiros). |
+
+## 9. O que NÃO deve existir ainda (confirme que está ausente)
+
+- Página pública de agendamento online: não existe (`/agendar/...` dá 404). Só a regra está no código.
+- Envio de confirmação por WhatsApp: não existe (só base simulada, sem tela).
+- Pareamento da TV em outro aparelho: não existe.
+
+## 10. Testes automáticos e build (no terminal, em `web`)
+
+```
+npx tsc --noEmit        # sem erros
+npm test                # todas as linhas terminam em "ok"
+npm run build           # "Compiled successfully"
+```
+
+## 11. Nuvem (só depois, em banco de TESTE)
+
+As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002`. Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
+
+## Relatando problemas
+
+Anote: passo (ex.: 4.3), o que aconteceu, o que esperava, e uma captura se possível.
