@@ -19,14 +19,21 @@ Como rodar: `cd web && npm install && npm run dev` (modo demonstração, sem log
 | 09 | Feriados e recessos | `749ef20` | feito (SQL não executado) |
 | 10 | Visões Mês e Programação + URL | `b1324cc` | feito |
 | 11 | Filtros avançados | `87bd34e` | feito (sem filtros no MCP) |
-| 12 | Formulário unificado (bloqueio, lembrete, evento) | | **não feito** |
-| 13 | Painel de chamada (TV) | | **não feito** |
-| 14 | Relatório de agendamentos | | **não feito** |
-| 15 | Estoque | | **não feito** |
-| 16 | Agendamento online | | **não feito** |
-| 17 | Abstração de confirmação | | **não feito** |
+| 12 | Ponto de entrada único + lembrete e evento | `f5676a0` | feito (tela, local e nuvem; SQL não executado; sem MCP) |
+| 13 | Painel de chamada (TV) | `930db2e` | **parcial**: só no mesmo navegador |
+| 14 | Relatório de agendamentos | `85eca24` | feito, **sem remarcações** (sem histórico) |
+| 15 | Estoque | `66ca4fd` | **só a regra** (sem tela, banco ou acesso) |
+| 16 | Agendamento online | `0663059` | **só a regra** (sem rota pública, banco ou tela) |
+| 17 | Confirmação automática | `d7fb3f2` + `fe945ba` | **só a base simulada** (sem tela, banco ou envio) |
 
-**Por que parei no WP-11:** os pacotes 12 a 17 são funcionalidades novas inteiras (estoque e agendamento online criam módulos de banco e uma página pública, que exigem uma revisão de segurança própria). Prefiro que você revise o que já está pronto (design + regras da agenda) antes de eu empilhar mais por cima. Ordem sugerida para a próxima rodada: 14 (relatório, sem risco) → 13 (painel de chamada) → 12 → 17 → 16 → 15.
+**Como tratei os pacotes 13 a 17 (decisão minha, leia):** onde o pacote expõe dados na internet ou mexe em dinheiro/estoque real, entreguei **só a regra pura e testada** e deixei fora o que precisa de revisão de segurança ou de decisão sua. Isso evita uma tela "pela metade" que pareça funcionar sem garantia de banco.
+- **13 Chamada:** a TV mostra "Maria S." (ou só a senha) e a sala; o conteúdo vem de um tipo que nem recebe CPF, telefone ou procedimento. Funciona na mesma instalação do navegador (abas conversam por `storage`). **Falta:** parear uma TV de outro aparelho (rota pública, token, migration, RLS). Isso exige revisão de segurança.
+- **14 Relatório:** sem tabela de histórico, o sistema não sabe quantas vezes algo foi remarcado, então "Remarcações" mostra **indisponível** (nunca um número inventado). Para ter o número é preciso criar o histórico (migration + gatilho) e só vale daí em diante.
+- **15 Estoque:** `lib/inventory.ts` (saldo por lote, validade, alertas, lote que vence primeiro, saída maior que saldo recusada). **Falta:** tela, tabelas, RLS, papel de acesso (você precisa dizer quem mexe no estoque) e trava no banco para duas retiradas ao mesmo tempo.
+- **16 Online:** `lib/online-booking.ts` (horários livres, antecedência, expediente, feriado, conflito, validação do pedido, reenvio sem duplicar). **Falta:** rotas públicas, limite de requisições, reserva transacional no banco, tela de configuração. É o pacote de maior exposição: não ligue sem revisão.
+- **17 Confirmação:** contrato + provedor **simulado** + planejamento testado. Nada de rede, nada de credencial. Sem tela nem fila gravada, para ninguém confundir simulação com mensagem real. Corrigi o comentário de `needsConfirmation` (dizia 2 dias; o padrão sempre foi 7, e mudei só o comentário para não alterar as contagens da tela).
+
+Ordem sugerida agora: revisar tudo isto → aplicar e testar as migrations em banco de teste → decidir os acessos do estoque → só então pareamento da TV e agendamento online, cada um com revisão de segurança.
 
 ## Decisões que eu tomei (as 8 perguntas abertas do Codex, respostas recomendadas)
 
@@ -36,8 +43,8 @@ Como rodar: `cd web && npm install && npm run dev` (modo demonstração, sem log
 4. **Série com conflito:** não salva parcialmente; explica a data com problema e nada é gravado. ✔ feito (WP-08).
 5. **Sessões:** número e total explícitos (1 ≤ sessão ≤ total ≤ 60), não a quantidade comercial. O vínculo com o item do plano de tratamento existe no dado (`planItemId`) mas **não há tela para escolhê-lo ainda**.
 6. **"Nova venda" no menu:** abre a criação de oportunidade que já existe em Vendas, rotulada "Nova oportunidade de venda" (WP-04). Escondida para papéis sem acesso a Vendas.
-7. **Painel de TV (primeiro nome + inicial; opção só senha):** pendente (WP-13).
-8. **Agendamento online (entra "a confirmar" reservando o horário):** pendente (WP-16).
+7. **Painel de TV (primeiro nome + inicial; opção só senha):** ✔ feito no painel local (WP-13); pareamento de outro aparelho pendente.
+8. **Agendamento online (entra "a confirmar" reservando o horário):** ✔ regra implementada e testada (WP-16); sem rota pública.
 
 Outras escolhas minhas:
 - **Sem expediente configurado, nada bloqueia.** Só profissionais com expediente cadastrado passam a ter a regra; clínicas atuais não são afetadas.
@@ -47,26 +54,26 @@ Outras escolhas minhas:
 - Filtros **não são salvos** e não vão para a URL (evita agenda "vazia" sem motivo e dado pessoal em endereço).
 - Preferências visuais (largura, intervalo, cor por situação/profissional, painel aberto) ficam só no navegador (localStorage).
 - Linha de "agora" mudou de vermelho para violeta (regra do `DESIGN.md`); o `DESIGN.md` foi atualizado.
-- Dados locais do modo demonstração sobem para a versão 15 ao abrir (cria salas e feriados vazios); nada é apagado.
+- Dados locais do modo demonstração sobem para a versão 16 ao abrir (cria salas e feriados vazios); nada é apagado.
 
 ## Testes e verificação
 
 Rodados ao final de **cada** pacote, e de novo no fim:
 - `npx tsc --noEmit`: limpo. `npx eslint` nos arquivos tocados: limpo.
-- `npm test`: tudo passando — formatação, odontograma, papéis, mensagens, MCP, agenda, e os novos `agenda-layout`, `agenda-card`, `agenda-actions`, `agenda-prefs`, `agenda-day-markers`, `availability`, `rooms`, `appointment-series`, `holidays`, `agenda-navigation`, `agenda-filters`. Casos novos também em `agenda` e `mcp`. (As linhas "falha ao gravar auditoria" no teste do MCP são simulações esperadas.)
-- **`npm run build` (produção): compilou com sucesso** (rodado depois do WP-11); `/agenda` e as abas `/agenda/confirmar|espera|retornos` geradas. Apareceu um aviso do Node `localStorage is not available` durante a geração; não consegui confirmar se já existia antes (não comparei com a `master`).
+- `npm test`: tudo passando — formatação, odontograma, papéis, mensagens, MCP, agenda, e os novos `agenda-report`, `agenda-calls`, `agenda-entries`, `notifications/confirmation`, `online-booking`, `inventory`, `agenda-layout`, `agenda-card`, `agenda-actions`, `agenda-prefs`, `agenda-day-markers`, `availability`, `rooms`, `appointment-series`, `holidays`, `agenda-navigation`, `agenda-filters`. Casos novos também em `agenda` e `mcp`. (As linhas "falha ao gravar auditoria" no teste do MCP são simulações esperadas.)
+- **`npm run build` (produção): compilou com sucesso** (rodado depois do último pacote; inclui `/agenda/chamada`, `/agenda/chamada/painel` e `/agenda/relatorio`); `/agenda` e as abas `/agenda/confirmar|espera|retornos` geradas. Apareceu um aviso do Node `localStorage is not available` durante a geração; não consegui confirmar se já existia antes (não comparei com a `master`).
 - Conferência visual no navegador (demonstração, 1366×633) de cada pacote, com capturas em `replica/screens/depois/`. Na verificação do WP-07 achei e corrigi um erro meu: o app quebrava para quem já tinha dados salvos no navegador (faltava subir a versão dos dados locais).
 
 **NÃO rodei:** testes Playwright (não existem para a agenda), os arquivos `web/supabase/tests/*.sql` (não há Postgres neste computador) e nenhum teste com celular real/leitor de tela (só reviso as marcações de acessibilidade pelo código: rótulos, `aria-expanded`, alvos de 44 px).
 
 ## O que NÃO foi aplicado/testado e você precisa saber
 
-- **Migrations** (`web/supabase/migrations/20261222000001…04`) estão só como arquivo. **Nunca foram executadas, nem em banco de teste.** Leia e teste num banco de teste antes de aplicar. O gatilho de disponibilidade (000001/000002) **recusa gravação** em horário ocupado, fora do expediente, em sala ocupada ou bloqueado, então vale testar com cuidado antes de produção. As ordens são: 01 → 02 → 03 → 04.
+- **Migrations** (`web/supabase/migrations/20261222000001…04` e `20261223000001`) estão só como arquivo. **Nunca foram executadas, nem em banco de teste.** Leia e teste num banco de teste antes de aplicar. O gatilho de disponibilidade (000001/000002) **recusa gravação** em horário ocupado, fora do expediente, em sala ocupada ou bloqueado, então vale testar com cuidado antes de produção. A ordem é: 20261222000001 → 02 → 03 → 04 → 20261223000001.
 - A nuvem (`remote.ts`) só grava `working_hours`, `room_id`, `color` e `treatment_session` quando esses campos são usados, para o app continuar funcionando **antes** das migrations; depois de aplicá-las tudo passa a ser gravado. As listas de salas e feriados vêm vazias se a tabela ainda não existe.
 - Limites conhecidos do banco: não confere se `planItemId` da sessão pertence ao paciente; não bloqueia por feriado (regra só do app).
 - **Não feito dentro dos pacotes entregues:** fuso horário da clínica (o app ainda usa o do navegador); bloqueio por sala (`time_blocks.room_id`); editar "só esta / esta e as futuras" numa série; prevenção de reenvio duplicado da mesma série; campos novos (cor, série, sessão, filtros) nas ferramentas do MCP; extração `components/agenda-grid.tsx`; seletor de data maior para celular; teste Playwright visual; "sala obrigatória".
 - Layout: com 4 visões, a barra de ferramentas quebra em duas linhas em telas estreitas (visto em ~1366 px com o banner de configuração visível). Funciona, mas gasta uma linha.
-- Dados de teste que criei no Chrome (localhost, só no navegador, modo demonstração): profissional "Dra. Teste Expediente" e "Sala 1". Apague em Gerenciar / Salas e cadeiras, ou limpe os dados do site `localhost:3010`.
+- Dados de teste que criei no Chrome (localhost, só no navegador, modo demonstração): profissional "Dra. Teste Expediente", "Sala 1", o lembrete "Ligar para o laboratorio", uma chamada "Marina A." e a Marina Albuquerque em "Aguardando" (eu alterei essa situação para testar a chamada). Apague em Gerenciar / Salas e cadeiras, ou limpe os dados do site `localhost:3010`.
 - Os documentos de análise (`replica/recon-clinicaexperts.md`, `codex-brief.md`, `codex-plano.md`, `features-clinicaexperts.csv` e as capturas da Clínica Experts) **continuam fora do git** (não commitados, de propósito: as capturas vêm de uma conta de teste de terceiros e servem só como referência local).
 
 ## Segurança do trabalho
@@ -75,3 +82,5 @@ Rodados ao final de **cada** pacote, e de novo no fim:
 - Nenhum dado real do seu Supabase foi lido ou alterado.
 - Autor dos commits: `jmarcosal27-hash` (passado por comando, sem alterar a configuração global do git).
 - O servidor de desenvolvimento que eu iniciei (porta 3010) foi encerrado.
+- Falha minha, já corrigida: o commit do WP-17 saiu com um erro de tipo (a verificação rodou, mas a cadeia de comandos continuou); o commit seguinte `fe945ba` corrige e `tsc` está limpo.
+- Itens de MCP (listar filtros, lembrete/evento, relatório) não foram feitos em nenhum pacote.
