@@ -5,7 +5,7 @@ import type { Row } from "./store.ts";
 import { hasScope } from "./scopes.ts";
 import {
   ToolError, tool, type Tool, type ToolCtx, confirmar, D_PACIENTE, D_DATA, D_DESTRUTIVA, D_RESPOSTA, isoDate, uuid, txt, reaisIn, cents, reais, todayIn, addDays, addMonths,
-  needPatient, need, patientEvent, touchVisit, touch, str, num, range, MAX_BATCH,
+  needPatient, need, patientEvent, touchVisit, touch, str, num, range, MAX_BATCH, procId,
 } from "./kit.ts";
 
 // Financeiro: atendimentos, parcelas, despesas, orçamentos, caixa, convênios, comissões e funil de vendas.
@@ -160,7 +160,7 @@ export const FINANCEIRO_TOOLS: Tool[] = [
     name: "lancar_atendimento", write: true, scope: "financeiro:write",
     description: "Lança um atendimento (procedimento realizado) para um paciente, com valor e situação do pagamento (pending = a receber, received = já recebido; com forma_pagamento quando recebido). Se o paciente tem orçamento aprovado com esse procedimento em aberto, o valor já está nas parcelas: lançar de novo cobraria em dobro, então a ferramenta recusa; use atualizar_atendimento no item do orçamento. Atendimento idêntico já lançado não é duplicado." + D_PACIENTE + D_DATA + D_RESPOSTA,
     input: z.object({
-      paciente_id: uuid, procedimento: txt(120), procedimento_id: z.string().trim().min(1).max(80).optional(), data: isoDate.optional(), valor: reaisIn,
+      paciente_id: uuid, procedimento: txt(120), procedimento_id: procId.optional(), data: isoDate.optional(), valor: reaisIn,
       pagamento: z.enum(["pending", "received"]).default("pending"), situacao_clinica: z.enum(["in_progress", "done"]).default("done"), forma_pagamento: z.enum(METHODS).optional(),
       permitir_repetido: z.boolean().default(false), ignorar_orcamento: z.boolean().default(false),
     }).strict(),
@@ -270,7 +270,7 @@ export const FINANCEIRO_TOOLS: Tool[] = [
       paciente_id: uuid, tipo: z.enum(["adult", "child"]).default("adult"), validade_dias: z.number().int().min(1).max(365).default(30), desconto: reaisIn.default(0),
       formas_pagamento: z.array(z.enum(METHODS)).max(7).default([]), observacoes: txt(500).optional(),
       itens: z.array(z.object({
-        procedimento: txt(120), procedimento_id: z.string().trim().min(1).max(80).optional(), dente: z.number().int().refine(isValidTooth, "Dente FDI inválido.").optional(), regiao: z.enum(["upper", "lower", "both"]).optional(),
+        procedimento: txt(120), procedimento_id: procId.optional(), dente: z.number().int().refine(isValidTooth, "Dente FDI inválido.").optional(), regiao: z.enum(["upper", "lower", "both"]).optional(),
         fase: z.enum(PHASES).default("rehab"), valor: reaisIn.optional(), quantidade: z.number().int().min(1).max(99).default(1),
       }).strict()).min(1).max(MAX_BATCH),
     }).strict(),
@@ -430,7 +430,7 @@ export const FINANCEIRO_TOOLS: Tool[] = [
   tool({
     name: "salvar_preco_convenio", write: true, scope: "financeiro:write",
     description: "Define o valor que um convênio paga por um procedimento (cria ou atualiza).",
-    input: z.object({ convenio_id: uuid, procedimento: txt(120), procedimento_id: z.string().trim().min(1).max(80).optional(), valor: reaisIn }).strict(),
+    input: z.object({ convenio_id: uuid, procedimento: txt(120), procedimento_id: procId.optional(), valor: reaisIn }).strict(),
     async run(a, ctx) {
       await need(ctx, "insurers", a.convenio_id, "Convênio");
       const key = a.procedimento_id || plainText(a.procedimento);
@@ -493,9 +493,10 @@ export const FINANCEIRO_TOOLS: Tool[] = [
   }),
   tool({
     name: "definir_meta_vendas", write: true, scope: "financeiro:write",
-    description: "Define a meta de vendas de um mês (AAAA-MM) em reais. Valor 0 remove a meta.", input: z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use AAAA-MM."), valor: reaisIn }).strict(),
+    description: "Define a meta de vendas de um mês (AAAA-MM) em reais. Valor 0 REMOVE a meta e exige confirmar=true depois do sim claro do dono.", input: z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use AAAA-MM."), valor: reaisIn, confirmar }).strict(),
     async run(a, ctx) {
       const month = `${a.mes}-01`;
+      if (a.valor === 0 && a.confirmar !== true) throw new ToolError("Remover a meta exige confirmação: pergunte ao dono e repita com confirmar=true. Nada foi alterado.");
       if (a.valor === 0) { await ctx.db.remove("sales_goals", { eq: { month } }); return { mes: a.mes, meta: null }; }
       await ctx.db.upsert("sales_goals", { month, goal_cents: cents(a.valor), updated_at: ctx.now.toISOString() }, "clinic_id,month");
       return { mes: a.mes, meta: a.valor };

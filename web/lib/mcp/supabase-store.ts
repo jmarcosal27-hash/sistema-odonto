@@ -8,7 +8,7 @@ import type { ApptRow, McpStore, PatientRow, ProcedureRow, Q, Row } from "./stor
 // recebido do token. Nunca aceite clinic_id vindo de argumentos de ferramenta.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const esc = (s: string) => s.replace(/[\\%_]/g, (c) => "\\" + c);
+const esc = (s: string) => s.replace(/\*/g, "").replace(/[\\%_]/g, (c) => "\\" + c);
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const must = (r: { data: any; error: { message: string } | null }): any => { if (r.error) throw new Error(r.error.message); return r.data; };
 
@@ -46,6 +46,10 @@ export function supabaseMcpStore(): McpStore {
     async clinic(clinicId) {
       const r = must(await sb.from("clinics").select("name,timezone").eq("id", clinicId).maybeSingle());
       return r ? { name: r.name, timezone: r.timezone } : null;
+    },
+    async clinicActive(clinicId, at) {
+      const r = must(await sb.from("access_grants").select("id").eq("clinic_id", clinicId).gt("expires_at", at).limit(1));
+      return Array.isArray(r) && r.length > 0;
     },
     async appointments(clinicId, q) {
       let query = sb.from("appointments").select(APPT_COLS).eq("clinic_id", clinicId).gte("date", q.from).lte("date", q.to);

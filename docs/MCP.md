@@ -84,12 +84,14 @@ Todas as de leitura continuam; as de escrita só aparecem para tokens com o esco
 - Escritas multi-etapa (orçamento, receita, aprovação) não são uma transação única; há desfazer em caso de erro, mas uma queda no meio pode deixar resíduos (conferir com `listar_orcamentos`).
 - Vazamento do token = acesso conforme os escopos até a revogação. Guarde como senha; use validade curta.
 - O token enxerga a clínica toda (não respeita o modo "dividido" por dentista) e age como dono.
-- Falha do log de auditoria depois de uma escrita devolve erro mesmo com o dado gravado.
-- Clínica sem acesso em vigor (assinatura vencida): as políticas de RLS deixam a clínica só-leitura, mas a service role ignora RLS; **o MCP não checa `clinic_active`**. Se isso importar, adicionar a checagem em `protocol.ts` (bloquear escritas quando `access_grants` vencido).
+- Falha do log de auditoria depois de uma escrita NÃO vira erro: a resposta traz `aviso_auditoria` dizendo que a alteração foi aplicada (a LLM não deve repetir). Erro interno no meio de uma escrita avisa que ela "PODE ter sido aplicada parcialmente".
+- **Prompt injection**: textos livres (observações, evoluções, títulos, posologia, respostas de anamnese...) saem cercados por `⟦dado-livre⟧...⟦/dado-livre⟧` (marcadores iguais dentro do texto são removidos) e a resposta traz `aviso_dados`. Isto reduz, mas NÃO elimina o risco: uma LLM pode ser enganada por esse texto. Por isso as destrutivas exigem `confirmar` e o dono deve conferir o que a IA fizer; use só os escopos necessários.
+- Clínica sem acesso em vigor (assinatura vencida): a service role ignora RLS, então `protocol.ts` aplica o mesmo critério de `clinic_active()` (existe `access_grants` com `expires_at > agora`) antes de QUALQUER escrita; vencida = só leitura, e se a checagem falhar a escrita é negada.
+- Vínculos entre linhas (`patient_id`, `professional_id`, `budget_id`...) são verificados em `db.ts` contra a clínica do token antes de gravar; `id` informado em insert/upsert é ignorado; o MCP só concede os papéis dentist/receptionist/finance e só desativa membros.
 - Pendências para o código: migration não aplicada (as escritas não funcionam sem os escopos novos no CHECK e sem `is_write`/`target_ids`).
 
 ## Próximas etapas
-OAuth 2.1 para conectores do claude.ai; token por membro (respeitando papéis); limite por clínica; tela de auditoria completa; checagem de acesso vencido nas escritas; transações no banco (RPCs com service role) para orçamento/receita; comissões e faturamento de convênio.
+OAuth 2.1 para conectores do claude.ai; token por membro (respeitando papéis); limite por clínica; tela de auditoria completa; transações no banco (RPCs com service role) para orçamento/receita; comissões e faturamento de convênio.
 
 ## Testes
 `npm test` roda `lib/mcp/mcp.test.mts` (store em memória com as tabelas): tokens, autenticação, protocolo, escopos, validação, isolamento entre clínicas na leitura **e na escrita** (nenhuma linha da clínica A muda por token da B), escopo de escrita ausente nega sem gravar, `confirmar` obrigatório em todas as destrutivas, dono intocável e ninguém vira dono, nenhuma ferramenta toca tokens/cobrança/login, auditoria sem valores de pacientes, idempotência, conflito de horário e bloqueio, regras de orçamento/parcelas, limites de lote e de taxa (leitura e escrita).

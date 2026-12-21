@@ -40,7 +40,37 @@ const check = (t: string) => { if (!known(t)) throw new DbError("Tabela não per
 const writable = (t: Table) => { if (READ_ONLY.includes(t)) throw new DbError("Esta área é somente leitura pelo MCP."); };
 const strip = (row: Row) => { const r = { ...row }; delete r.clinic_id; delete r.id; return r; };
 
+/** Papéis que o MCP pode conceder (nunca "owner" nem valores desconhecidos). */
+export const GRANTABLE_ROLES = ["dentist", "receptionist", "finance"] as const;
+
+// Colunas que apontam para outra linha da MESMA clínica. Antes de gravar, cada id citado precisa existir na clínica do token:
+// assim um id de outra clínica (vindo de argumento da LLM) nunca vira vínculo, mesmo que uma ferramenta esqueça de validar.
+const FK_TABLE: Record<string, Table> = {
+  patient_id: "patients", professional_id: "professionals", appointment_id: "appointments", treatment_id: "treatments", plan_id: "treatment_plans", plan_item_id: "plan_items",
+  budget_id: "budgets", opportunity_id: "opportunities", stage_id: "sales_stages", prescription_id: "prescriptions", medication_id: "medications", insurer_id: "insurers",
+  laboratory_id: "laboratories", job_id: "prosthesis_jobs",
+};
+const SOURCE_TABLE: Record<string, Table> = { treatment: "treatments", installment: "installments", movement: "cash_movements" };
+
 export function boundDb(store: McpStore, clinicId: string): BoundDb {
+  async function refs(rows: Row[]) {
+    const want = new Map<Table, Set<string>>();
+    const add = (t: Table, v: unknown) => {
+      if (v === null || v === undefined) return;
+      if (typeof v !== "string") throw new DbError("Referência inválida.");
+      if (!want.has(t)) want.set(t, new Set());
+      want.get(t)!.add(v);
+    };
+    for (const r of rows) {
+      for (const [col, t] of Object.entries(FK_TABLE)) if (col in r) add(t, r[col]);
+      if (typeof r.source_type === "string" && r.source_id != null) { const t = SOURCE_TABLE[r.source_type]; if (!t) throw new DbError("Origem inválida."); add(t, r.source_id); }
+    }
+    for (const [t, ids] of want) {
+      const found = await store.rows(clinicId, t, { in: { id: [...ids] }, limit: ids.size });
+      if (found.length !== ids.size) throw new DbError("Referência a um registro que não existe nesta clínica. Nada foi alterado.");
+    }
+  }
+  const noOwner = (role: unknown) => { if (!(GRANTABLE_ROLES as readonly unknown[]).includes(role)) throw new DbError("Papel não permitido pelo MCP (só dentist, receptionist ou finance)."); };
   return {
     async rows(table, q) { check(table); return store.rows(clinicId, table, q); },
     async one(table, q) { check(table); return (await store.rows(clinicId, table, { ...q, limit: 1 }))[0] ?? null; },
@@ -49,8 +79,10 @@ export function boundDb(store: McpStore, clinicId: string): BoundDb {
       const list = (Array.isArray(rows) ? rows : [rows]).map((r) => ({ ...r }));
       if (table === "clinic_members") {
         // Só convites: sem usuário, sem papel de dono, sempre pendente. A pessoa entra ao aceitar com o próprio login.
-        for (const r of list) { if (r.role === "owner" || r.user_id) throw new DbError("Não é permitido criar dono nem vincular usuário pelo MCP."); r.status = "invited"; r.user_id = null; }
+        for (const r of list) { noOwner(r.role); if (r.user_id) throw new DbError("Não é permitido criar dono nem vincular usuário pelo MCP."); r.status = "invited"; r.user_id = null; }
       }
+      for (const r of list) delete r.id; // o id é sempre gerado pelo banco (nunca "sequestra" linha existente)
+      await refs(list);
       return store.insert(clinicId, table, list.map((r) => ({ ...r, clinic_id: clinicId })));
     },
     async update(table, q, patch) {
@@ -58,9 +90,12 @@ export function boundDb(store: McpStore, clinicId: string): BoundDb {
       const p = strip(patch);
       let query = q;
       if (table === "clinic_members") {
-        if (p.role === "owner" || "user_id" in p || "invited_email" in p) throw new DbError("Papel de dono, usuário e e-mail de login não podem ser alterados pelo MCP.");
+        if ("user_id" in p || "invited_email" in p) throw new DbError("Papel de dono, usuário e e-mail de login não podem ser alterados pelo MCP.");
+        if ("role" in p) noOwner(p.role);
+        if ("status" in p && p.status !== "disabled") throw new DbError("O MCP só pode desativar membros, nunca ativá-los.");
         query = { ...q, neq: { ...q.neq, role: "owner" } }; // linha do dono é intocável
       }
+      await refs([p]);
       return store.update(clinicId, table, query, p);
     },
     async remove(table, q) {
@@ -74,7 +109,9 @@ export function boundDb(store: McpStore, clinicId: string): BoundDb {
     async upsertMany(table, rows, onConflict) {
       check(table); writable(table);
       if (table === "clinic_members") throw new DbError("Operação não permitida.");
-      return store.upsert(clinicId, table, rows.map((r) => ({ ...r, clinic_id: clinicId })), onConflict);
+      const list = rows.map((r) => { const c = { ...r }; delete c.id; return c; });
+      await refs(list);
+      return store.upsert(clinicId, table, list.map((r) => ({ ...r, clinic_id: clinicId })), onConflict);
     },
     clinicRow() { return store.clinicRow(clinicId); },
     async updateClinic(patch) {

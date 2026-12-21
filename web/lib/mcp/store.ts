@@ -45,6 +45,8 @@ export interface McpStore {
   audit(entry: AuditEntry): Promise<void>;
 
   clinic(clinicId: string): Promise<{ name: string; timezone: string } | null>;
+  /** Mesmo critério da função SQL clinic_active(): existe access_grants com expires_at > agora. Sem isso a clínica é só-leitura. */
+  clinicActive(clinicId: string, atISO: string): Promise<boolean>;
   appointments(clinicId: string, q: { from: string; to: string; professional?: string; limit: number }): Promise<ApptRow[]>;
   pendingAppointments(clinicId: string, q: { today: string; since: string; limit: number }): Promise<ApptRow[]>;
   searchPatients(clinicId: string, name: string, limit: number): Promise<PatientRow[]>;

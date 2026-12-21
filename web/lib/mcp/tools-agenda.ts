@@ -4,7 +4,7 @@ import { blockDates, canDeleteAppointment, MAX_BLOCK_DAYS, prepareAppointment, S
 import type { Row } from "./store.ts";
 import {
   ToolError, tool, type Tool, type ToolCtx, confirmar, D_PACIENTE, D_DATA, D_DESTRUTIVA, D_RESPOSTA, isoDate, hhmm, uuid, txt, cents, todayIn, addDays,
-  needPatient, need, patientEvent, touchVisit, touch, str, MAX_BATCH, range,
+  needPatient, need, patientEvent, touchVisit, touch, str, MAX_BATCH, range, procId,
 } from "./kit.ts";
 
 // Agenda: consultas, bloqueios, lista de espera e profissionais (leitura). As regras de conflito de horário vêm de lib/agenda.ts,
@@ -51,7 +51,7 @@ async function summary(ctx: ToolCtx, r: Row) {
   };
 }
 
-const procIn = z.object({ nome: txt(120), valor: z.number().min(0).max(1_000_000).default(0), duracao_min: z.number().int().min(1).max(600).default(30), procedimento_id: z.string().trim().min(1).max(80).optional() }).strict();
+const procIn = z.object({ nome: txt(120), valor: z.number().min(0).max(1_000_000).default(0), duracao_min: z.number().int().min(1).max(600).default(30), procedimento_id: procId.optional() }).strict();
 const rowProcs = (list?: z.infer<typeof procIn>[]) => (list ?? []).map((p) => ({ name: p.nome, price_cents: cents(p.valor), duration_minutes: p.duracao_min, ...(p.procedimento_id ? { procedure_id: p.procedimento_id } : {}) }));
 
 export const AGENDA_TOOLS: Tool[] = [

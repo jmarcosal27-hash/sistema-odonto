@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { plainText } from "../patient-match.ts";
 import { hasScope } from "./scopes.ts";
-import { ToolError, tool, type Tool, type ToolCtx, confirmar, D_DESTRUTIVA, D_RESPOSTA, uuid, txt, cents, reais, touch, str, num } from "./kit.ts";
+import { ToolError, tool, type Tool, type ToolCtx, confirmar, D_DESTRUTIVA, D_RESPOSTA, uuid, txt, cents, reais, touch, str, num, procId } from "./kit.ts";
 
 // Gestão: catálogo e preços (catalogo:write), ajustes da clínica (config:write) e equipe (equipe:write).
 // LIMITES FIXOS, mesmo com acesso total: o MCP nunca lê nem altera tokens MCP, cobrança/assinatura, e-mail e senha de login,
@@ -38,7 +38,7 @@ export const GESTAO_TOOLS: Tool[] = [
   tool({
     name: "definir_preco_procedimento", write: true, scope: "catalogo:write",
     description: "Define (ou, com preco=null, remove) o preço de um procedimento da tabela da clínica, em reais. Use listar_procedimentos para obter o id. Informe ao dono o preço antigo e o novo." + D_RESPOSTA,
-    input: z.object({ procedimento_id: z.string().trim().min(1).max(120), preco: z.number().min(0).max(1_000_000).nullable() }).strict(),
+    input: z.object({ procedimento_id: procId, preco: z.number().min(0).max(1_000_000).nullable() }).strict(),
     async run(a, ctx) {
       await knownProcedure(ctx, a.procedimento_id);
       const cur = await currentSetting(ctx, a.procedimento_id);
@@ -50,7 +50,7 @@ export const GESTAO_TOOLS: Tool[] = [
   tool({
     name: "definir_retorno_procedimento", write: true, scope: "catalogo:write",
     description: "Define (ou, com meses=null, remove) em quantos meses o paciente deve retornar após um procedimento (lembrete de retorno), de 1 a 60.",
-    input: z.object({ procedimento_id: z.string().trim().min(1).max(120), meses: z.number().int().min(1).max(60).nullable() }).strict(),
+    input: z.object({ procedimento_id: procId, meses: z.number().int().min(1).max(60).nullable() }).strict(),
     async run(a, ctx) {
       await knownProcedure(ctx, a.procedimento_id);
       const cur = await currentSetting(ctx, a.procedimento_id);

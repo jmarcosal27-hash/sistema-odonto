@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toolDefs, TOOLS, ToolError, type ToolCtx } from "./tools.ts";
+import { fenceFreeText, FENCE_NOTICE } from "./kit.ts";
 import { boundDb, DbError } from "./db.ts";
 import { bearerToken, hashToken } from "./tokens.ts";
 import { hasAnyScope } from "./scopes.ts";
@@ -108,6 +109,12 @@ export async function handleMcp(req: HttpIn, deps: Deps): Promise<HttpOut> {
         return toolErr("Ação destrutiva sem confirmação. Descreva ao dono da clínica exatamente o que será feito, pergunte se ele autoriza e, só depois de um sim claro, repita a chamada com confirmar=true. Nada foi alterado.");
       }
       if (isWrite) {
+        // Clínica com acesso vencido é só-leitura (mesmo critério da função SQL clinic_active). A service role ignora RLS,
+        // então a regra precisa ser aplicada aqui, antes de qualquer escrita. Falha ao consultar = nega (não escreve).
+        if (!(await store.clinicActive(row.clinicId, now().toISOString()))) {
+          await audit(method, "denied", { tool: name, argKeys, isWrite });
+          return toolErr("O acesso desta clínica está vencido: ela está somente para consulta e nenhuma alteração pode ser feita pelo MCP. Avise o dono para renovar o acesso no SmillicOS. Nada foi alterado.");
+        }
         const writes = await store.countCallsSince(row.id, new Date(now().getTime() - 60_000).toISOString(), true);
         if (writes >= (deps.writeRateLimit ?? RATE_LIMIT_WRITES_PER_MIN)) {
           await audit(method, "rate_limited", { tool: name, argKeys, isWrite });
@@ -115,19 +122,41 @@ export async function handleMcp(req: HttpIn, deps: Deps): Promise<HttpOut> {
         }
       }
       const touched: string[] = [];
+      // Só identificadores simples entram no log (nunca texto de pacientes), sem repetição.
+      const targets = () => (isWrite ? [...new Set(touched.filter((t) => /^[\p{L}\p{N}_.:-]{1,120}$/u.test(t)))].slice(0, 50) : undefined);
+      let data: unknown;
+      // Conta tentativas de escrita (mesmo as que falharam no meio): se a ferramenta quebrar depois de gravar algo, a LLM é avisada.
+      let writeAttempts = 0;
+      const counted = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A) => { writeAttempts++; return f(...a); };
+      const trackedStore: McpStore = { ...store, insert: counted(store.insert), update: counted(store.update), remove: counted(store.remove), upsert: counted(store.upsert), updateClinic: counted(store.updateClinic) };
       try {
         const clinic = await store.clinic(row.clinicId);
         if (!clinic) throw new ToolError("Clínica não encontrada.");
         // clinicId e escopos vêm do TOKEN; `db` já fica preso a essa clínica.
-        const ctx: ToolCtx = { store, db: boundDb(store, row.clinicId), clinicId: row.clinicId, scopes: row.scopes, timezone: clinic.timezone, now: now(), touched };
-        const data = await tool.run(args.data, ctx);
-        await audit(method, "ok", { tool: name, argKeys, isWrite, targetIds: isWrite ? touched.slice(0, 50) : undefined });
-        return out(200, { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data, isError: false } });
+        const ctx: ToolCtx = { store, db: boundDb(trackedStore, row.clinicId), clinicId: row.clinicId, scopes: row.scopes, timezone: clinic.timezone, now: now(), touched };
+        data = await tool.run(args.data, ctx);
       } catch (e) {
         const known = e instanceof ToolError || e instanceof DbError;
-        await audit(method, "error", { tool: name, argKeys, errorCode: known ? -32000 : -32603, isWrite, targetIds: isWrite ? touched.slice(0, 50) : undefined });
-        return toolErr(known ? (e as Error).message : isWrite ? "Erro interno ao gravar. Confira o resultado antes de tentar de novo." : "Erro interno ao consultar os dados.");
+        try { await audit(method, "error", { tool: name, argKeys, errorCode: known ? -32000 : -32603, isWrite, targetIds: targets() }); }
+        catch (ae) { if (!isWrite) throw ae; console.error("mcp: falha ao gravar auditoria de erro", name); }
+        if (known) return toolErr((e as Error).message);
+        if (!isWrite) return toolErr("Erro interno ao consultar os dados.");
+        return toolErr(writeAttempts
+          ? `Erro interno durante a gravação: a alteração PODE ter sido aplicada parcialmente${targets()!.length ? ` (ids já afetados: ${targets()!.join(", ")})` : ""}. Confira o estado atual antes de repetir.`
+          : "Erro interno ao gravar. Confira o resultado antes de tentar de novo.");
       }
+      // A escrita JÁ aconteceu: se o log falhar, a LLM precisa saber que foi aplicada (nunca devolver erro aqui).
+      let auditFailed = false;
+      try { await audit(method, "ok", { tool: name, argKeys, isWrite, targetIds: targets() }); }
+      catch (ae) { if (!isWrite) throw ae; auditFailed = true; console.error("mcp: falha ao gravar auditoria de escrita", name, targets()?.join(",")); }
+      const found = { n: 0 };
+      const safe = fenceFreeText(data, found) as Record<string, unknown>;
+      const payload = {
+        ...safe,
+        ...(found.n ? { aviso_dados: FENCE_NOTICE } : {}),
+        ...(auditFailed ? { aviso_auditoria: "ATENÇÃO: a alteração FOI aplicada com sucesso, mas o registro de auditoria falhou. Não repita a operação; avise o dono para conferir." } : {}),
+      };
+      return out(200, { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(payload) }], structuredContent: payload, isError: false } });
     }
     default:
       await audit(auditMethod(method), "error", { errorCode: -32601 });
