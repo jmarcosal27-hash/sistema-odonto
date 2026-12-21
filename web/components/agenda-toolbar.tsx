@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, Plus } fr
 import { Button, Segmented } from "@/components/ui";
 import { AgendaTabs } from "@/components/agenda-tabs";
 import { plural } from "@/lib/format";
+import { AGENDA_VIEWS, type AgendaView } from "@/lib/agenda-navigation";
 
 /**
  * Barra única da agenda: abas, navegação, título, visão e ações na mesma linha (quebra em duas só em telas estreitas).
@@ -15,8 +16,8 @@ export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, 
   onToggleSide: () => void;
   label: string;
   total: number;
-  view: "day" | "week";
-  onView: (v: "day" | "week") => void;
+  view: AgendaView;
+  onView: (v: AgendaView) => void;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -36,7 +37,7 @@ export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, 
       </div>
       <h2 className="order-last w-full text-center text-sm font-semibold text-brand first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={[{ value: "day", label: "Dia" }, { value: "week", label: "Semana" }]} />
+        <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={AGENDA_VIEWS} />
         <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" />Bloquear</Button>
         <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Adicionar</Button>
         {more}

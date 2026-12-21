@@ -12,6 +12,10 @@ import { cardBox, gridMinWidth, gridTemplate, minColumnWidth, neighborSlot } fro
 import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { unavailableRanges, weeklyGridWindow } from "@/lib/availability";
 import { sessionLabel } from "@/lib/appointment-extras";
+import { useAgendaUrl } from "@/lib/use-agenda-url";
+import { shiftPeriod, monthCells } from "@/lib/agenda-navigation";
+import { AgendaMonth } from "@/components/agenda-month";
+import { AgendaProgram } from "@/components/agenda-program";
 import { AgendaAllDay } from "@/components/agenda-all-day";
 import { birthdaysOnDay, untimedOf } from "@/lib/agenda-day-markers";
 import { holidaysOnDate } from "@/lib/holidays";
@@ -49,8 +53,9 @@ export default function Page() {
   const remote = useRemoteState();
   const run = useAction();
   const actions = useAppointmentActions();
-  const [day, setDay] = useState(todayISO());
-  const [view, setView] = useState<"day" | "week">("day");
+  // Visão e data moram na URL (recarregar, voltar e avançar funcionam). A grade só conhece Dia e Semana.
+  const { view: mode, day, setDay, setView, go } = useAgendaUrl();
+  const view: "day" | "week" = mode === "week" ? "week" : "day";
   const [zoom, setZoom] = useState<"30" | "60">(DEFAULT_PREFS.zoom);
   const [colW, setColW] = useState(DEFAULT_PREFS.colW);
   const [side, setSide] = useState(DEFAULT_PREFS.side); // painel de calendário e busca (só em telas largas)
@@ -122,8 +127,8 @@ export default function Page() {
   useHotkeys({
     n: () => setForm({ preset: { date: day } }),
     t: () => setDay(todayISO()),
-    arrowleft: () => setDay(addDays(day, view === "day" ? -1 : -7)),
-    arrowright: () => setDay(addDays(day, view === "day" ? 1 : 7)),
+    arrowleft: () => setDay(shiftPeriod(mode, day, -1)),
+    arrowright: () => setDay(shiftPeriod(mode, day, 1)),
   }, ready);
 
   // O mini-calendário acompanha o dia selecionado (setas, "Hoje", atalhos e busca mudam o dia, e o mês deve seguir).
@@ -143,10 +148,12 @@ export default function Page() {
   const live = (d: string) => everyone(d).filter((a) => !isHidden(a.professionalId));
   const monday = addDays(day, -((fromISODate(day).getDay() + 6) % 7));
   const days = view === "day" ? [day] : Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d) => !hideWeekend || ![0, 6].includes(fromISODate(d).getDay()));
+  const whatOf = (a: Appointment) => a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind];
   const name = (a: Appointment) => a.kind === "personal" ? a.title ?? "Compromisso pessoal" : db.patients.find((p) => p.id === a.patientId)?.fullName ?? "Paciente";
   const shiftMonth = (n: number) => { const d = fromISODate(month + "-01"); d.setMonth(d.getMonth() + n); setMonth(toISODate(d).slice(0, 7)); };
-  const label = view === "day" ? dateLong(day) : `${fromISODate(days[0]).toLocaleDateString("pt-BR", { day: "numeric", month: "short" })} a ${fromISODate(days[days.length - 1]).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" })}`;
-  const total = days.reduce((s, d) => s + live(d).length, 0);
+  const label = mode === "month" ? fromISODate(day).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : mode === "program" ? `Próximos 14 dias, a partir de ${fromISODate(day).toLocaleDateString("pt-BR", { day: "numeric", month: "short" })}` : view === "day" ? dateLong(day) : `${fromISODate(days[0]).toLocaleDateString("pt-BR", { day: "numeric", month: "short" })} a ${fromISODate(days[days.length - 1]).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" })}`;
+  const rangeDays = mode === "month" ? monthCells(day).flat().filter((c) => c.inMonth).map((c) => c.date) : mode === "program" ? Array.from({ length: 14 }, (_, i) => addDays(day, i)) : days;
+  const total = rangeDays.reduce((s, d) => s + live(d).length, 0);
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const hours = Array.from({ length: END - START }, (_, i) => START + i);
   const hasPros = db.professionals.length > 0;
@@ -212,7 +219,7 @@ export default function Page() {
           <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto" aria-live="polite" aria-label="Resultados da busca">
             {matches.map((a) => (
               <li key={a.id}>
-                <button type="button" onClick={() => { setDay(a.date); setView("day"); setForm({ editing: a }); }} className="flex min-h-10 w-full flex-col rounded-sm px-2 py-1 text-left text-xs hover:bg-surface-300">
+                <button type="button" onClick={() => { go({ view: "day", date: a.date }); setForm({ editing: a }); }} className="flex min-h-10 w-full flex-col rounded-sm px-2 py-1 text-left text-xs hover:bg-surface-300">
                   <span className="font-semibold">{dateBR(a.date)}{a.time ? ` · ${a.time}` : ""} · {name(a)}</span>
                   <span className="text-ink-muted">{STATUS_LABEL[a.status]}{proOf(a.professionalId) ? ` · ${proOf(a.professionalId)!.name}` : ""}</span>
                 </button>
@@ -281,8 +288,8 @@ export default function Page() {
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
-      <AgendaToolbar side={side} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={view} onView={setView}
-        onPrev={() => setDay(addDays(day, view === "day" ? -1 : -7))} onNext={() => setDay(addDays(day, view === "day" ? 1 : 7))} onToday={() => setDay(todayISO())}
+      <AgendaToolbar side={side} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
+        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
       <div className={cx("grid gap-3", side && "xl:grid-cols-[232px_1fr]")}>
@@ -297,8 +304,13 @@ export default function Page() {
 
         <Card className="min-w-0 p-0 overflow-hidden">
 
-          {dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
-          {!dayEmpty && (
+          {mode === "month" && (
+            <AgendaMonth date={day} appts={live} nameOf={name} onOpenDay={(d) => go({ view: "day", date: d })}
+              markers={(d) => [...holidaysOnDate(d, db.holidays).map((h) => (h.closed ? `${h.label} (fechado)` : h.label)), ...(() => { const n = birthdaysOnDay(d, everyone(d), db.patients).length; return n ? [`${n} ${n === 1 ? "aniversariante" : "aniversariantes"}`] : []; })()]} />
+          )}
+          {mode === "program" && <AgendaProgram date={day} appts={live} nameOf={name} whatOf={whatOf} pros={db.professionals} rooms={db.rooms} onOpen={(a) => setForm({ editing: a })} />}
+          {(mode === "day" || mode === "week") && dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
+          {(mode === "day" || mode === "week") && !dayEmpty && (
             <div ref={scroller} className="isolate overflow-auto">
               <div style={{ minWidth: gridMinWidth(columns.length, minCol) }}>
                 <div className="sticky top-0 z-50 grid border-b border-border bg-surface-200" style={{ gridTemplateColumns: gridCols }}>
@@ -310,7 +322,7 @@ export default function Page() {
                         <div className="px-2 py-1.5 text-center">
                           {view === "week"
                             ? (
-                              <button type="button" onClick={() => { setDay(d); setView("day"); }} className={cx("min-h-10 text-xs font-semibold first-letter:uppercase", d === todayISO() && "text-brand")}>
+                              <button type="button" onClick={() => go({ view: "day", date: d })} className={cx("min-h-10 text-xs font-semibold first-letter:uppercase", d === todayISO() && "text-brand")}>
                                 {fromISODate(d).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} <span className={cx("inline-grid size-6 place-items-center rounded-full", d === todayISO() && "bg-brand text-on-brand")}>{Number(d.slice(8))}</span>
                               </button>
                             )
