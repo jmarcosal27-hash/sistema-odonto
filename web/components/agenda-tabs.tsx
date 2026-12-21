@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, CheckCheck, RotateCcw, Hourglass } from "lucide-react";
+import { BarChart3, CalendarDays, CheckCheck, RotateCcw, Hourglass } from "lucide-react";
 import { cx } from "./ui";
 import { useDb, recallInfo, activePatients } from "@/lib/store";
 import { agendaPending } from "@/lib/agenda";
@@ -12,6 +12,7 @@ const TABS = [
   { href: "/agenda/confirmar", label: "Confirmar", icon: CheckCheck },
   { href: "/agenda/retornos", label: "Retornos", icon: RotateCcw },
   { href: "/agenda/espera", label: "Espera", icon: Hourglass },
+  { href: "/agenda/relatorio", label: "Relatório", icon: BarChart3 },
 ];
 
 /** Pendências de cada aba, calculadas como o antigo painel "Para resolver" fazia. */
@@ -34,7 +35,7 @@ export function AgendaTabs({ compact = false }: { compact?: boolean } = {}) {
   const counts = useCounts();
   return (
     <nav aria-label="Seções da agenda" className={compact ? undefined : "sm:flex sm:justify-center"}>
-      <ul className="grid grid-cols-4 rounded-md bg-surface-300 p-1 gap-1 sm:inline-flex">
+      <ul className="grid grid-cols-5 rounded-md bg-surface-300 p-1 gap-1 sm:inline-flex">
         {TABS.map(({ href, label, icon: Icon }) => {
           const n = counts[href] ?? 0;
           return (
