@@ -1,4 +1,5 @@
 import type { WorkingHours } from "./availability";
+import type { AppointmentSession } from "./appointment-extras";
 
 export type ToothCondition =
   | "healthy" | "erupting" | "decayed" | "failed_restoration" | "fractured"
@@ -230,6 +231,12 @@ export interface Appointment {
   forced?: boolean;
   /** Sala/cadeira. Opcional (registros antigos e clínicas sem salas ficam sem). */
   roomId?: string;
+  /** Cor manual do cartão (uma das MANUAL_COLORS); substitui só o fundo, nunca a barra do profissional nem o ícone de situação. */
+  color?: string;
+  /** Id da série (agendamentos criados juntos). Cada ocorrência continua independente. */
+  seriesId?: string;
+  /** "Sessão x de y" do tratamento. */
+  session?: AppointmentSession;
 }
 
 export interface MessageTemplate { kind: "confirmation" | "recall"; body: string }

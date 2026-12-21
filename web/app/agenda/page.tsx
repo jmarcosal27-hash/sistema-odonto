@@ -11,6 +11,7 @@ import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, match
 import { cardBox, gridMinWidth, gridTemplate, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
 import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { unavailableRanges, weeklyGridWindow } from "@/lib/availability";
+import { sessionLabel } from "@/lib/appointment-extras";
 import { AgendaAllDay } from "@/components/agenda-all-day";
 import { birthdaysOnDay, holidaysOn, untimedOf, type Holiday } from "@/lib/agenda-day-markers";
 import { AgendaToolbar } from "@/components/agenda-toolbar";
@@ -192,7 +193,7 @@ export default function Page() {
     // Corta o que sai da janela das 7h às 22h. Inteiro fora dela continua aparecendo como antes (nunca esconder um agendamento).
     const { top, height } = cardBox(toMin(a.time!), a.durationMinutes, ppm, START * 60, END * 60)
       ?? { top: Math.max(0, (toMin(a.time!) - START * 60) * ppm), height: Math.max(28, a.durationMinutes * ppm - 2) };
-    const what = a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind];
+    const what = (a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind]) + (a.session ? ` · ${sessionLabel(a.session)}` : "");
     const canCheckout = a.kind !== "personal" && !!a.patientId && !!a.procedures?.length;
     return (
       <AgendaAppointmentCard key={a.id} a={a} who={who} what={what} pro={proOf(a.professionalId)} top={top} height={height} showPro={col.mode === "all"} colorBy={colorBy}

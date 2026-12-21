@@ -4,6 +4,7 @@
 
 import type { Appointment, AppointmentProcedure, AppointmentStatus, Db, Professional, Room } from "./types";
 import { roomIssue } from "./rooms.ts";
+import { checkColor, checkSession } from "./appointment-extras.ts";
 import { describeDay, dayWindows, fitsWorkingHours, LEGACY_END_MIN, LEGACY_START_MIN } from "./availability.ts";
 
 export const STATUS_ORDER: AppointmentStatus[] = ["to_confirm", "confirmed", "waiting", "in_service", "done", "no_show", "cancelled"];
@@ -119,7 +120,7 @@ export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: st
   if (a.status !== "cancelled") { const bad = roomIssue(db.rooms, a.roomId, before?.roomId); if (bad) throw new Error(bad); }
   const procedures = checkProcedures(a.procedures);
   const label = a.label?.trim().slice(0, MAX_LABEL) || undefined;
-  const out = { ...a, procedures, label, forced: a.forced || undefined } as T;
+  const out = { ...a, procedures, label, forced: a.forced || undefined, color: checkColor(a.color), session: checkSession(a.session) } as T;
   if (procedures) out.durationMinutes = Math.min(600, Math.max(5, procedureTotals(procedures).minutes));
   if (!out.forced) {
     const clash = findConflict(db, out);

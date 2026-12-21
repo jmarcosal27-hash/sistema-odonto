@@ -1,8 +1,9 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Banknote, CalendarDays, Clock, Plus, Stethoscope, Timer, Trash2, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Banknote, CalendarDays, Check, Clock, Plus, Stethoscope, Timer, Trash2, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
 import type { Appointment, AppointmentKind, AppointmentProcedure, AppointmentStatus } from "@/lib/types";
+import { MANUAL_COLORS } from "@/lib/appointment-extras";
 import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, outsideWorkingHours, nextFreeSlot, procedureTotals, repeatDates } from "@/lib/agenda";
 import { allProcedures, api, useDb } from "@/lib/store";
 import { dateBR, money, parseMoney, todayISO, plural } from "@/lib/format";
@@ -121,7 +122,9 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
       procedures: procs.length ? procs : undefined, durationMinutes: duration, label: a.label?.trim() || undefined, forced: a.forced || undefined };
     let saved = 0;
     try {
-      for (const date of dates) { await api.appointments.save({ ...base, date }); saved++; }
+      // Série nova: valida todas as datas e grava tudo ou nada (nunca sobra metade).
+      if (dates.length > 1 && !editing) { const whole: Omit<Appointment, "id"> & { id?: string } = { ...(base as Appointment) }; delete whole.id; await api.appointments.saveSeries(whole, dates); saved = dates.length; }
+      else for (const date of dates) { await api.appointments.save({ ...base, date }); saved++; }
       const waiting = db.waitlist.filter((w) => w.status === "waiting" || w.status === "contacted").length;
       if (a.status === "cancelled" && editing?.status !== "cancelled" && a.time && waiting)
         toast(`Horário liberado. ${plural(waiting, "paciente", "pacientes")} na lista de espera — veja em Agenda › Lista de espera.`);
@@ -238,6 +241,27 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
               )}
               {t.id === "mais" && <>
             <Field label="Etiqueta" hint="Opcional. Aparece no cartão da agenda.">{(id, d) => <Input id={id} aria-describedby={d} maxLength={MAX_LABEL} value={a.label ?? ""} onChange={(e) => set({ label: e.target.value || undefined })} placeholder="Ex.: primeira consulta" />}</Field>
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium">Cor do cartão</legend>
+              <div role="radiogroup" aria-label="Cor do cartão na agenda" className="flex flex-wrap gap-1">
+                <button type="button" role="radio" aria-checked={!a.color} onClick={() => set({ color: undefined })} className={cx("min-h-10 rounded-md border-2 px-3 text-xs", !a.color ? "border-ink font-semibold" : "border-border")}>Padrão (pela situação)</button>
+                {MANUAL_COLORS.map((c) => (
+                  <button key={c.hex} type="button" role="radio" aria-checked={a.color === c.hex} aria-label={`Cor ${c.name}`} title={c.name} onClick={() => set({ color: c.hex })}
+                    className={cx("grid size-10 place-items-center rounded-md border-2", a.color === c.hex ? "border-ink" : "border-transparent")}>
+                    <span className="grid size-6 place-items-center rounded-full border border-border-strong text-ink" style={{ background: c.hex }}>{a.color === c.hex && <Check aria-hidden className="size-4" />}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">Muda só o fundo do cartão. A situação continua pelo ícone e a barra lateral continua sendo a do profissional.</p>
+            </fieldset>
+            {!personal && (
+              <fieldset className="grid grid-cols-2 gap-3">
+                <legend className="mb-1 text-sm font-medium">Sessão do tratamento (opcional)</legend>
+                <Field label="Esta é a sessão" hint="Em branco = sem sessão.">{(id) => <Input id={id} inputMode="numeric" value={a.session?.number ?? ""} onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, "").slice(0, 2)); set({ session: n ? { number: n, total: Math.max(a.session?.total ?? n, 1), planItemId: a.session?.planItemId } : undefined }); }} />}</Field>
+                <Field label="de um total de">{(id) => <Input id={id} inputMode="numeric" value={a.session?.total ?? ""} disabled={!a.session} onChange={(e) => { const t = Number(e.target.value.replace(/\D/g, "").slice(0, 2)); if (a.session) set({ session: { ...a.session, total: t || a.session.number } }); }} />}</Field>
+                {a.session && a.session.number > a.session.total && <p role="alert" className="col-span-2 text-sm text-danger">A sessão {a.session.number} é maior que o total de {a.session.total}.</p>}
+              </fieldset>
+            )}
             <Field label="Observações">{(id) => <Textarea id={id} value={a.notes ?? ""} onChange={(e) => set({ notes: e.target.value || undefined })} />}</Field>
             {!editing && (
               <fieldset className="space-y-3">

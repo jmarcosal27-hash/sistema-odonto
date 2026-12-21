@@ -15,7 +15,8 @@ import { addProsthesisEvent, moveProsthesis, normalizeJob, normalizeLab, type Jo
 import { backfillSales,defaultStages, moveOpportunity, pushEvent, sortedStages, stageOfKind, syncBudgetOpportunity } from "./sales";
 import { BASE_PROCEDURES, DEFAULT_ACTIVE_SPECIALTIES, hasUnanswered } from "./catalog";
 import { addDays, dateBR, todayISO, uid } from "./format";
-import { MAX_BLOCK_DAYS, prepareAppointment, toMin } from "./agenda";
+import { MAX_BLOCK_DAYS, MAX_REPEAT, prepareAppointment, toMin } from "./agenda";
+import { checkSeries, seriesProblem } from "./appointment-series";
 import { normalizeWorkingHours, type WorkingHours } from "./availability";
 import { checkRoomName } from "./rooms";
 import { checkHofItem } from "./hof";
@@ -233,6 +234,24 @@ function checkPrescriptionItems(items: Omit<PrescriptionItem, "id" | "medication
   });
 }
 
+/** Grava (ou atualiza) um agendamento já validado e aplica os efeitos colaterais (linha do tempo, retorno, lista de espera). */
+function applyAppointment(db: Db, a: Omit<Appointment, "id"> & { id?: string }) {
+  const existing = a.id && db.appointments.find((x) => x.id === a.id);
+  if (existing) Object.assign(existing, a);
+  else {
+    const id = uid();
+    db.appointments.push({ ...a, id });
+    if (a.patientId) event(db, a.patientId, "appointment_scheduled", "Compromisso marcado", id);
+  }
+  if (a.patientId && a.status !== "cancelled" && a.date >= todayISO()) {
+    const r = db.recall[a.patientId];
+    if (!r || r.status !== "dismissed") db.recall[a.patientId] = { status: "scheduled", dueAt: r?.dueAt ?? a.date, updatedAt: new Date().toISOString() };
+    const w = db.waitlist.find((x) => x.patientId === a.patientId && (x.status === "waiting" || x.status === "contacted"));
+    if (w) w.status = "placed";
+  }
+  if (a.status === "done") touchVisit(db, a.patientId, a.date);
+}
+
 const localApi = {
   patients: {
     async create(input: Omit<Patient, "id" | "createdAt" | "recallEnabled"> & { recallEnabled?: boolean }) {
@@ -428,21 +447,21 @@ const localApi = {
     async save(input: Omit<Appointment, "id"> & { id?: string }) {
       commit((db) => {
         guard(db);
-        const a = prepareAppointment(db, input);
-        const existing = a.id && db.appointments.find((x) => x.id === a.id);
-        if (existing) Object.assign(existing, a);
-        else {
-          const id = uid();
-          db.appointments.push({ ...a, id });
-          if (a.patientId) event(db, a.patientId, "appointment_scheduled", "Compromisso marcado", id);
-        }
-        if (a.patientId && a.status !== "cancelled" && a.date >= todayISO()) {
-          const r = db.recall[a.patientId];
-          if (!r || r.status !== "dismissed") db.recall[a.patientId] = { status: "scheduled", dueAt: r?.dueAt ?? a.date, updatedAt: new Date().toISOString() };
-          const w = db.waitlist.find((x) => x.patientId === a.patientId && (x.status === "waiting" || x.status === "contacted"));
-          if (w) w.status = "placed";
-        }
-        if (a.status === "done") touchVisit(db, a.patientId, a.date);
+        applyAppointment(db, prepareAppointment(db, input));
+      });
+    },
+    /**
+     * Série de agendamentos: valida TODAS as datas antes de gravar e grava tudo ou nada
+     * (o commit trabalha numa cópia e só troca se nada lançar erro).
+     */
+    async saveSeries(base: Omit<Appointment, "id">, dates: string[]) {
+      commit((db) => {
+        guard(db);
+        if (dates.length < 1 || dates.length > MAX_REPEAT) throw new Error(`Uma série tem de 1 a ${MAX_REPEAT} datas.`);
+        const check = checkSeries(db, base, dates);
+        if (!check.ok) throw new Error(seriesProblem(check, dateBR));
+        const seriesId = uid();
+        check.ready.forEach((a) => applyAppointment(db, { ...a, seriesId: dates.length > 1 ? seriesId : undefined }));
       });
     },
     /**

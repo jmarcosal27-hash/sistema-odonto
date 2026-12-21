@@ -41,16 +41,18 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
   const box = laneBox(a.lane, a.lanes);
   const canCheckout = !!onCheckout && (a.status === "in_service" || a.status === "done");
   const multi = linesFor(height) >= 2;
+  // Cor manual: troca só o fundo. Texto escuro fixo, porque as cores da lista são claras nos dois temas.
+  const tinted = !!a.color && !personal;
 
   return (
     <div className="group absolute z-20" style={{ top, height, left: `calc(${box.left}% + 2px)`, width: `calc(${box.width}% - 4px)` }}>
       <button type="button" onClick={onOpen} aria-label={aria} title={aria}
-        style={personal ? undefined : { borderLeftColor: proColor(pro?.color), borderLeftStyle: "solid", ...(colorBy === "pro" ? { background: proTint(pro?.color) } : null) }}
+        style={personal ? undefined : { borderLeftColor: proColor(pro?.color), borderLeftStyle: "solid", ...(tinted ? { background: a.color } : colorBy === "pro" ? { background: proTint(pro?.color) } : null) }}
         className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 pr-7 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
-          personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && STATUS_CARD[a.status],
+          personal ? "border-ink-muted bg-surface-300" : !tinted && colorBy === "status" && STATUS_CARD[a.status],
           a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
         {text.lines.map((line, i) => (
-          <span key={i} className={cx("block truncate leading-4", i === 0 ? "text-xs font-semibold" : "text-[11px] text-ink-muted", a.status === "no_show" && "line-through", a.status === "no_show" && i === 0 && "text-ink-muted")}>
+          <span key={i} className={cx("block truncate leading-4", i === 0 ? "text-xs font-semibold" : "text-[11px] text-ink-muted", tinted && (i === 0 ? "!text-[#111827]" : "!text-[#374151]"), a.status === "no_show" && "line-through", a.status === "no_show" && i === 0 && !tinted && "text-ink-muted")}>
             {i === 0 && a.forced && <><Zap aria-hidden className="mr-0.5 inline size-3 text-warning" /><span className="sr-only">Encaixe. </span></>}{line}
           </span>
         ))}

@@ -29,7 +29,8 @@ import { baseProcedureName, checkMovement, checkRule, sameRuleKey } from "./cash
 import { batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
 import type { BillingBatch, BillingItem, Insurer, InsurerPrice, OdontogramTeeth } from "./types";
-import { MAX_BLOCK_DAYS, canDeleteAppointment, prepareAppointment, toMin } from "./agenda";
+import { MAX_BLOCK_DAYS, MAX_REPEAT, canDeleteAppointment, prepareAppointment, toMin } from "./agenda";
+import { checkSeries, seriesProblem } from "./appointment-series";
 import { normalizeWorkingHours, validateWorkingHours, type WorkingHours } from "./availability";
 import { checkRoomName } from "./rooms";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
@@ -264,7 +265,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       id: r.id as string, patientId: s(r.patient_id), title: s(r.title), kind: r.kind as Appointment["kind"], date: r.date as string,
       time: r.time ? String(r.time).slice(0, 5) : undefined, durationMinutes: r.duration_minutes as number,
       status: r.status as Appointment["status"], notes: s(r.notes),
-      professionalId: s(r.professional_id), procedures: mapProcedures(r.procedures), label: s(r.label), forced: r.forced ? true : undefined, roomId: s(r.room_id),
+      professionalId: s(r.professional_id), procedures: mapProcedures(r.procedures), label: s(r.label), forced: r.forced ? true : undefined, roomId: s(r.room_id), color: s(r.color), seriesId: s(r.series_id), session: r.treatment_session ? (r.treatment_session as Appointment["session"]) : undefined,
     })),
     professionals: (pros as Row[]).map((r): Professional => ({
       id: r.id as string, name: r.name as string, color: r.color as string, active: r.active as boolean,
@@ -391,6 +392,28 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
 }
 
 /** Funções de escrita. `ctx()` dá cliente, sessão e cache atuais; `refresh()` recarrega depois. */
+/** Colunas básicas de um agendamento já validado (sem clinic_id/dentist_id, que vêm da sessão). */
+function apptRow(a: Omit<Appointment, "id">) {
+  return {
+    patient_id: a.patientId ?? null, title: a.title ?? null, kind: a.kind, date: a.date, time: a.time ?? null,
+    duration_minutes: a.durationMinutes, status: a.status, notes: a.notes ?? null,
+    professional_id: a.professionalId ?? null, label: a.label ?? null, forced: !!a.forced,
+    procedures: (a.procedures ?? []).map((p) => ({ name: p.name, price_cents: p.priceCents, duration_minutes: p.durationMinutes, ...(p.procedureId ? { procedure_id: p.procedureId } : {}) })),
+    ...(a.roomId ? { room_id: a.roomId } : {}),
+  };
+}
+
+/**
+ * Colunas das migrations novas (cor manual, sessão). Só entram quando há valor (ou havia, para poder limpar),
+ * assim o app continua gravando antes de as migrations serem aplicadas.
+ */
+function extraCols(a: Pick<Appointment, "color" | "session">, before: Pick<Appointment, "color" | "session"> | undefined) {
+  return {
+    ...(a.color !== undefined || before?.color ? { color: a.color ?? null } : {}),
+    ...(a.session !== undefined || before?.session ? { treatment_session: a.session ?? null } : {}),
+  };
+}
+
 export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session; db: Db }, refresh: () => Promise<void>) {
   const run = async <T>(fn: () => Promise<T>) => { const r = await fn(); await refresh(); return r; };
   const ev = (patientId: string, kind: PatientEvent["kind"], label: string) => {
@@ -544,6 +567,20 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
     },
 
     appointments: {
+      /** Série: valida todas as datas e grava numa ÚNICA inserção (uma requisição = tudo ou nada). */
+      saveSeries: (base: Omit<Appointment, "id">, dates: string[]) => run(async () => {
+        const { sb, session, db } = ctx();
+        if (dates.length < 1 || dates.length > MAX_REPEAT) throw new Error(`Uma série tem de 1 a ${MAX_REPEAT} datas.`);
+        const check = checkSeries(db, base, dates);
+        if (!check.ok) throw new Error(seriesProblem(check, dateBR));
+        const seriesId = dates.length > 1 ? crypto.randomUUID() : undefined;
+        const rows = check.ready.map((a) => ({ ...apptRow(a), ...(seriesId ? { series_id: seriesId } : {}), ...extraCols(a, undefined), clinic_id: session.clinicId, dentist_id: session.userId }));
+        const made = await q(sb.from("appointments").insert(rows).select("id"));
+        if (base.patientId) await evForAppointment(base.patientId, (made as Row[] | null)?.[0]?.id as string | undefined);
+        if (base.patientId && base.status !== "cancelled" && dates.some((d) => d >= todayISO())) {
+          await q(sb.from("waitlist_entries").update({ status: "placed" }).eq("patient_id", base.patientId).in("status", ["waiting", "contacted"]));
+        }
+      }),
       save: (input: Omit<Appointment, "id"> & { id?: string }) => run(async () => {
         const { sb, session, db } = ctx();
         const a = prepareAppointment(db, input);
@@ -552,6 +589,7 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
           professional_id: a.professionalId ?? null, label: a.label ?? null, forced: !!a.forced,
           // room_id só vai quando há sala (ou havia): gravar nome/horário continua funcionando antes da migration das salas.
           ...(a.roomId !== undefined || db.appointments.find((x) => x.id === a.id)?.roomId ? { room_id: a.roomId ?? null } : {}),
+          ...extraCols(a, db.appointments.find((x) => x.id === a.id)),
           procedures: (a.procedures ?? []).map((p) => ({ name: p.name, price_cents: p.priceCents, duration_minutes: p.durationMinutes, ...(p.procedureId ? { procedure_id: p.procedureId } : {}) })) };
         if (a.id) await q(sb.from("appointments").update(row).eq("id", a.id));
         else {
