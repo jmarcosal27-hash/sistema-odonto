@@ -4,18 +4,18 @@ import { hotkeyAllowed, quickActions, slotHint } from "./agenda-actions.ts";
 const ids = (c: Parameters<typeof quickActions>[0]) => quickActions(c).map((a) => a.id);
 
 // Dono e demonstração (sem papel): vê tudo.
-assert.deepEqual(ids({ access: { treatments: true, sales: true }, readOnly: false }), ["appointment", "block", "treatment", "sale", "waitlist"]);
+assert.deepEqual(ids({ access: { treatments: true, sales: true }, readOnly: false }), ["appointment", "block", "reminder", "event", "treatment", "sale", "waitlist"]);
 // Dentista: atendimentos sim, vendas (financeiro) não.
-assert.deepEqual(ids({ access: { treatments: true, sales: false }, readOnly: false }), ["appointment", "block", "treatment", "waitlist"]);
+assert.deepEqual(ids({ access: { treatments: true, sales: false }, readOnly: false }), ["appointment", "block", "reminder", "event", "treatment", "waitlist"]);
 // Recepção: nem atendimento clínico nem venda.
-assert.deepEqual(ids({ access: { treatments: false, sales: false }, readOnly: false }), ["appointment", "block", "waitlist"]);
+assert.deepEqual(ids({ access: { treatments: false, sales: false }, readOnly: false }), ["appointment", "block", "reminder", "event", "waitlist"]);
 // Financeiro: vendas sim, atendimento clínico não.
-assert.deepEqual(ids({ access: { treatments: false, sales: true }, readOnly: false }), ["appointment", "block", "sale", "waitlist"]);
+assert.deepEqual(ids({ access: { treatments: false, sales: true }, readOnly: false }), ["appointment", "block", "reminder", "event", "sale", "waitlist"]);
 
 // Acesso vencido: mantém os itens, desativa o que grava e dá o motivo; a lista de espera só navega.
 {
   const list = quickActions({ access: { treatments: true, sales: true }, readOnly: true });
-  assert.equal(list.length, 5);
+  assert.equal(list.length, 7);
   for (const a of list) {
     if (a.id === "waitlist") assert.equal(a.disabled, undefined, "só navega");
     else assert.match(a.disabled ?? "", /Acesso vencido/);

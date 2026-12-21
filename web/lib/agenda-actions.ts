@@ -1,7 +1,7 @@
 // Ações rápidas da agenda: quais aparecem e quais ficam desativadas. Puro (sem React, sem imports de execução).
 // Quem chama resolve o acesso por rota com `canAccess` (lib/roles.ts) e passa o resultado aqui.
 
-export type QuickActionId = "appointment" | "block" | "treatment" | "sale" | "waitlist";
+export type QuickActionId = "appointment" | "block" | "reminder" | "event" | "treatment" | "sale" | "waitlist";
 
 export interface QuickAction { id: QuickActionId; label: string; /** Motivo de estar desativada (aparece como dica). Sem isso, está ativa. */ disabled?: string }
 
@@ -23,6 +23,8 @@ export function quickActions(ctx: QuickActionContext): QuickAction[] {
   const list: QuickAction[] = [
     { id: "appointment", label: "Novo agendamento", disabled: w },
     { id: "block", label: "Bloquear horário", disabled: w },
+    { id: "reminder", label: "Novo lembrete", disabled: w },
+    { id: "event", label: "Novo evento", disabled: w },
   ];
   if (ctx.access.treatments) list.push({ id: "treatment", label: "Novo atendimento", disabled: w });
   if (ctx.access.sales) list.push({ id: "sale", label: "Nova oportunidade de venda", disabled: w });

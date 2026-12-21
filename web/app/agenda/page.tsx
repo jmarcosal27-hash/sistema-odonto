@@ -13,11 +13,13 @@ import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { unavailableRanges, weeklyGridWindow } from "@/lib/availability";
 import { sessionLabel } from "@/lib/appointment-extras";
 import { useAgendaUrl } from "@/lib/use-agenda-url";
-import { shiftPeriod, monthCells } from "@/lib/agenda-navigation";
+import { parseAgendaSearch, shiftPeriod, monthCells } from "@/lib/agenda-navigation";
 import { AgendaMonth } from "@/components/agenda-month";
 import { AgendaProgram } from "@/components/agenda-program";
 import { AgendaFiltersPanel } from "@/components/agenda-filters";
 import { applyFilters, emptyFilters, procedureOptions, type AgendaFilters } from "@/lib/agenda-filters";
+import { AgendaEntryDialog } from "@/components/agenda-entry-dialog";
+import { entriesOn, parseNewParam, type AgendaEntry, type EntryKind } from "@/lib/agenda-entries";
 import { AgendaAllDay } from "@/components/agenda-all-day";
 import { birthdaysOnDay, untimedOf } from "@/lib/agenda-day-markers";
 import { holidaysOnDate } from "@/lib/holidays";
@@ -64,6 +66,7 @@ export default function Page() {
   const [colorBy, setColorBy] = useState<"pro" | "status">(DEFAULT_PREFS.colorBy);
   const [hideWeekend, setHideWeekend] = useState(DEFAULT_PREFS.hideWeekend);
   const [showSettings, setShowSettings] = useState(false);
+  const [entryForm, setEntryForm] = useState<{ kind: EntryKind; preset: { date: string; time?: string; professionalId?: string }; editing?: AgendaEntry } | null>(null);
   const [filters, setFilters] = useState<AgendaFilters>(emptyFilters);
   const [managingRooms, setManagingRooms] = useState(false);
   const [managingHolidays, setManagingHolidays] = useState(false);
@@ -100,6 +103,18 @@ export default function Page() {
 
   // Atalho vindo do Início ou da busca (Ctrl+K): /agenda?nova=1 abre a marcação direto.
   useEffect(() => { if (new URLSearchParams(window.location.search).get("nova") === "1") setForm({ preset: { date: todayISO() } }); }, []);
+  // Link direto /agenda?new=appointment|block|reminder|event (abre uma vez e tira o parâmetro da URL; sem dado de paciente).
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    const want = parseNewParam(u.searchParams.get("new"));
+    if (!want) return;
+    u.searchParams.delete("new");
+    window.history.replaceState(null, "", u.pathname + u.search);
+    const d = parseAgendaSearch(u.search, todayISO()).date;
+    if (want === "appointment") setForm({ preset: { date: d } });
+    else if (want === "block") setBlockForm({ date: d });
+    else setEntryForm({ kind: want, preset: { date: d } });
+  }, []);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
   // Preferências visuais ficam só neste navegador. Lê uma vez ao abrir; só grava depois de ler (senão o padrão apagaria o salvo).
   useEffect(() => {
@@ -166,6 +181,7 @@ export default function Page() {
   const pickAction = (id: QuickActionId) => {
     if (id === "appointment") setForm({ preset: { date: day } });
     else if (id === "block") setBlockForm({ date: day });
+    else if (id === "reminder" || id === "event") setEntryForm({ kind: id, preset: { date: day } });
     else if (id === "treatment") setTreat(true);
     else if (id === "sale") setSale(true);
     else router.push("/agenda/espera");
@@ -336,7 +352,7 @@ export default function Page() {
                                 style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? "?" : initials(col.name)}</span>
                               <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
                             </div>}
-                          <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOnDate(d, db.holidays).map((h) => ({ date: h.date, label: h.closed ? `${h.label} (fechado)` : h.label })) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} nameOf={name} onOpen={(a) => setForm({ editing: a })} />
+                          <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOnDate(d, db.holidays).map((h) => ({ date: h.date, label: h.closed ? `${h.label} (fechado)` : h.label })) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} entries={columns[0]?.id === id ? entriesOn(db.entries, d) : []} onOpenEntry={(e) => setEntryForm({ kind: e.kind, preset: { date: e.date }, editing: e })} nameOf={name} onOpen={(a) => setForm({ editing: a })} />
                         </div>
                       </div>
                     );
@@ -400,6 +416,11 @@ export default function Page() {
       {sale && <CreateOpportunityDialog db={db} onClose={() => setSale(false)} onCreated={() => toast("Oportunidade criada em Vendas.")} />}
       {checkout && <AppointmentCheckout appointment={checkout} onClose={() => setCheckout(null)} />}
       {form && <AppointmentForm open onClose={() => setForm(null)} preset={form.preset} editing={form.editing} />}
+      {entryForm && (
+        <AgendaEntryDialog key={entryForm.editing?.id ?? entryForm.kind} kind={entryForm.kind} preset={entryForm.preset} editing={entryForm.editing} professionals={db.professionals}
+          onSwitch={(to) => { const d = entryForm.preset.date; setEntryForm(null); if (to === "appointment") setForm({ preset: entryForm.preset }); else setBlockForm({ date: d }); }}
+          onClose={() => setEntryForm(null)} />
+      )}
       {blockForm && <BlockDialog db={db} preset={blockForm} onClose={() => setBlockForm(null)} />}
       {blockView && <BlockDetail block={blockView} professionalName={proOf(blockView.professionalId)?.name} onClose={() => setBlockView(null)} />}
       {managing && <ProfessionalsDialog professionals={db.professionals as Professional[]} onClose={() => setManaging(false)} />}

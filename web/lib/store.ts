@@ -20,6 +20,7 @@ import { checkSeries, seriesProblem } from "./appointment-series";
 import { normalizeWorkingHours, type WorkingHours } from "./availability";
 import { checkRoomName } from "./rooms";
 import { checkHoliday } from "./holidays";
+import { checkEntry, type EntryDraft } from "./agenda-entries";
 import { checkHofItem } from "./hof";
 import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
 import { checkMovement, checkRule, sameRuleKey } from "./cash";
@@ -32,7 +33,7 @@ import { adjustablePriceIds, checkTreatmentInput, loadRemote, makeRemoteApi, typ
 export { budgetItemsFor, loggedForAppointment } from "./remote";
 
 const KEY = "consultorio-db-v1";
-const VERSION = 15;
+const VERSION = 16;
 const listeners = new Set<() => void>();
 let cache: Db | null = null;
 
@@ -48,7 +49,7 @@ export function emptyDb(): Db {
     clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
-    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], timeBlocks: [],
+    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], timeBlocks: [],
     cashMovements: [], cashReceipts: [], cashDays: [], commissionRules: [], commissionPayouts: [],
     insurers: [], insurerPrices: [], billingBatches: [], billingItems: [],
     templates: [
@@ -89,6 +90,7 @@ function migrate(db: Db): Db {
   db.rooms ??= [];
   // v15: feriados e recessos da clínica. Começa vazio; os nacionais saem da regra.
   db.holidays ??= [];
+  db.entries ??= [];
   // v11: caixa e comissões. Começam vazios; o caixa lê parcelas pagas, atendimentos recebidos e despesas que já existem.
   db.cashMovements ??= []; db.cashReceipts ??= []; db.cashDays ??= []; db.commissionRules ??= []; db.commissionPayouts ??= [];
   // v12: convênios e faturamento. Começam vazios; pacientes antigos seguem como particulares (sem insurerId).
@@ -489,6 +491,20 @@ const localApi = {
         if (status === "done") touchVisit(db, a.patientId, a.date);
       });
     },
+  },
+
+  entries: {
+    async save(e: EntryDraft) {
+      commit((db) => {
+        guard(db);
+        const clean = checkEntry(e);
+        const existing = e.id ? db.entries.find((x) => x.id === e.id) : undefined;
+        if (e.id && !existing) throw new Error("Item não encontrado.");
+        if (existing) Object.assign(existing, clean); else db.entries.push({ id: uid(), ...clean });
+      });
+    },
+    async toggle(id: string) { commit((db) => { guard(db); const x = db.entries.find((e) => e.id === id); if (x) x.completed = !x.completed; }); },
+    async remove(id: string) { commit((db) => { guard(db); db.entries = db.entries.filter((x) => x.id !== id); }); },
   },
 
   holidays: {
@@ -1336,6 +1352,7 @@ export const api: typeof localApi = remoteApi ? {
   professionals: remoteApi.professionals,
   rooms: remoteApi.rooms,
   holidays: remoteApi.holidays,
+  entries: remoteApi.entries,
   timeBlocks: remoteApi.timeBlocks,
   waitlist: remoteApi.waitlist,
   recall: remoteApi.recall,

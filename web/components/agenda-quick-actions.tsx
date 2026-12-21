@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarPlus, ChevronDown, ClipboardPlus, Hourglass, Lock, Handshake } from "lucide-react";
+import { Bell, CalendarClock, CalendarPlus, ChevronDown, ClipboardPlus, Hourglass, Lock, Handshake } from "lucide-react";
 import type { QuickAction, QuickActionId } from "@/lib/agenda-actions";
 import { cx } from "@/components/ui";
 
-const ICON: Record<QuickActionId, typeof Lock> = { appointment: CalendarPlus, block: Lock, treatment: ClipboardPlus, sale: Handshake, waitlist: Hourglass };
+const ICON: Record<QuickActionId, typeof Lock> = { appointment: CalendarPlus, block: Lock, reminder: Bell, event: CalendarClock, treatment: ClipboardPlus, sale: Handshake, waitlist: Hourglass };
 
 /**
  * Menu "Mais ações" da agenda. Cada item abre o fluxo que já existe (nada novo é gravado aqui).

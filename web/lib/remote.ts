@@ -34,6 +34,7 @@ import { checkSeries, seriesProblem } from "./appointment-series";
 import { normalizeWorkingHours, validateWorkingHours, type WorkingHours } from "./availability";
 import { checkRoomName } from "./rooms";
 import { checkHoliday, type ClinicHoliday } from "./holidays";
+import { checkEntry, type AgendaEntry, type EntryDraft } from "./agenda-entries";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -165,7 +166,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -198,6 +199,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       optional("rooms", [["name", true], ["id", true]]),
       // Feriados e recessos da clínica (migration 20261222000004); se ainda não aplicada, a lista vem vazia.
       optional("clinic_holidays", [["date", true], ["id", true]]),
+      // Lembretes e eventos (migration 20261223000001); se ainda não aplicada, a lista vem vazia.
+      optional("agenda_entries", [["date", true], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -311,6 +314,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       procedureName: r.procedure_name as string, professionalName: s(r.professional_name), performedAt: r.performed_on as string, billedCents: r.billed_cents as number,
       paidCents: r.paid_cents as number, glossCents: r.gloss_cents as number, glossReason: s(r.gloss_reason), status: r.status as BillingItem["status"],
     })),
+    entries: (entR as Row[]).map((r): AgendaEntry => ({ id: r.id as string, kind: r.kind as AgendaEntry["kind"], title: r.title as string, date: String(r.date).slice(0, 10), time: r.start_time ? String(r.start_time).slice(0, 5) : undefined, endTime: r.end_time ? String(r.end_time).slice(0, 5) : undefined, allDay: !!r.all_day, professionalId: (r.professional_id as string | null) ?? undefined, completed: !!r.completed })),
     holidays: (holR as Row[]).map((r): ClinicHoliday => ({ id: r.id as string, date: String(r.date).slice(0, 10), name: r.name as string, closed: !!r.closed })),
     rooms: (roomR as Row[]).map((r): Room => ({ id: r.id as string, name: r.name as string, active: r.active as boolean })),
     timeBlocks: (tblocks as Row[]).map((r): TimeBlock => ({
@@ -618,6 +622,24 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         const a = db.appointments.find((x) => x.id === id);
         if (a && status === "done") await touchVisit(a.patientId, a.date);
       }),
+    },
+
+    entries: {
+      save: (e: EntryDraft) => run(async () => {
+        const { sb, session } = ctx();
+        const c = checkEntry(e);
+        const row = { kind: c.kind, title: c.title, date: c.date, start_time: c.time ?? null, end_time: c.endTime ?? null, all_day: c.allDay, professional_id: c.professionalId ?? null };
+        if (e.id) {
+          const rows = await q(sb.from("agenda_entries").update(row).eq("id", e.id).select("id"));
+          if (!rows?.length) throw new Error("Não foi possível salvar este item.");
+        } else await q(sb.from("agenda_entries").insert({ ...row, clinic_id: session.clinicId }));
+      }),
+      toggle: (id: string) => run(async () => {
+        const { sb, db } = ctx();
+        const cur = db.entries.find((x) => x.id === id);
+        if (cur) await q(sb.from("agenda_entries").update({ completed: !cur.completed }).eq("id", id));
+      }),
+      remove: (id: string) => run(async () => { await q(ctx().sb.from("agenda_entries").delete().eq("id", id)); }),
     },
 
     holidays: {

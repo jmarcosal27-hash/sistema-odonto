@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Cake, CalendarOff, Clock } from "lucide-react";
+import { Bell, Cake, CalendarOff, CalendarClock, Clock } from "lucide-react";
+import { entryLabel, type AgendaEntry } from "@/lib/agenda-entries";
 import type { Appointment } from "@/lib/types";
 import type { Birthday, Holiday } from "@/lib/agenda-day-markers";
 import { firstName } from "@/lib/agenda-day-markers";
@@ -13,7 +14,9 @@ const VISIBLE = 2;
  * Faixa de dia inteiro de uma coluna: feriados, aniversariantes agendados e compromissos sem horário.
  * Vazia, não ocupa altura. Com mais de 2 itens mostra "+N" que expande (para não roubar a altura que o WP-01 devolveu).
  */
-export function AgendaAllDay({ holidays, birthdays, untimed, nameOf, onOpen }: {
+export function AgendaAllDay({ holidays, birthdays, untimed, entries = [], onOpenEntry, nameOf, onOpen }: {
+  entries?: AgendaEntry[];
+  onOpenEntry?: (e: AgendaEntry) => void;
   holidays: Holiday[];
   birthdays: Birthday[];
   untimed: Appointment[];
@@ -31,6 +34,10 @@ export function AgendaAllDay({ holidays, birthdays, untimed, nameOf, onOpen }: {
       <span title={`Aniversário de ${b.name}`} className="flex min-h-6 items-center gap-1 truncate rounded-sm bg-brand-soft px-1 text-[11px] text-ink">
         <Cake aria-hidden className="size-3 shrink-0 text-brand" /><span className="sr-only">Aniversário de {b.name}</span><span aria-hidden className="truncate">{firstName(b.name)}</span>
       </span>) })),
+    ...entries.map((e) => ({ key: `e-${e.id}`, node: (
+      <button type="button" onClick={() => onOpenEntry?.(e)} title={entryLabel(e)} className={`flex min-h-6 w-full items-center gap-1 truncate rounded-sm bg-surface-300 px-1 text-left text-[11px] ${e.completed ? "line-through opacity-60" : ""}`}>
+        {e.kind === "reminder" ? <Bell aria-hidden className="size-3 shrink-0" /> : <CalendarClock aria-hidden className="size-3 shrink-0" />}<span className="sr-only">{e.kind === "reminder" ? "Lembrete: " : "Evento: "}</span><span className="truncate">{e.time && !e.allDay ? `${e.time} ` : ""}{e.title}</span>
+      </button>) })),
     ...untimed.map((a) => ({ key: `u-${a.id}`, node: (
       <button type="button" onClick={() => onOpen(a)} title={`${nameOf(a)} · horário a definir`} className="flex min-h-6 w-full items-center gap-1 truncate rounded-sm bg-surface-300 px-1 text-left text-[11px]">
         <Clock aria-hidden className="size-3 shrink-0" /><span className="sr-only">Horário a definir: </span><span className="truncate">{nameOf(a)}</span>
