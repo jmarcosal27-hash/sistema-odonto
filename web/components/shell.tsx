@@ -180,7 +180,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <div className="min-w-0 flex flex-col">
           <header className="sticky top-0 z-30 border-b border-border bg-paper/85 px-4 backdrop-blur-md supports-[not(backdrop-filter:blur(1px))]:bg-paper lg:px-8">
-            <div className={`mx-auto flex ${maxW} items-center gap-2 py-2.5 lg:py-3.5`}>
+            <div className={`mx-auto flex ${maxW} items-center gap-2 ${wide ? "py-2 lg:py-2" : "py-2.5 lg:py-3.5"}`}>
             <button type="button" aria-label="Abrir menu" onClick={() => setDrawer(true)} className="lg:hidden grid size-11 place-items-center rounded-md transition-colors duration-150 hover:bg-surface-300"><Menu aria-hidden className="size-5" /></button>
             <LogoIcon size={32} className="hidden sm:block lg:hidden shrink-0 rounded-md" />
             <div className="min-w-0 flex-1 flex items-baseline gap-3">
@@ -204,17 +204,17 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
           {db && mounted && progress && !db.profile.onboardingDone && !progress.balloonDismissed && path === "/agenda" && canAccess(role, "/ajustes") && (
-            <div role="region" aria-label="Primeiros passos" className={`mx-4 lg:mx-auto lg:w-[calc(100%-4rem)] ${maxW.replace("max-w-","lg:max-w-")} mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface-200 px-4 py-3 shadow-lift`}>
+            <div role="region" aria-label="Primeiros passos" className={`mx-4 lg:mx-auto lg:w-[calc(100%-4rem)] ${maxW.replace("max-w-","lg:max-w-")} mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-200 px-4 py-2 shadow-lift`}>
               <div className="flex-1 min-w-48">
                 <p className="text-sm font-semibold">{progress.done.length ? `Primeiros passos: ${percent(progress)}% concluído` : "Deixe o sistema com a sua cara"}</p>
                 <p className="text-xs text-ink-muted">Seis passos rápidos, todos opcionais. Dá para parar e retomar em Ajustes.</p>
               </div>
-              <button type="button" onClick={() => setOnboard(true)} className="rounded-md bg-brand text-on-brand h-11 px-5 text-sm font-semibold shadow-[var(--so-btn-shine),0_1px_2px_rgba(31,27,46,0.2)] transition-colors duration-200 hover:bg-brand-hover">{progress.done.length ? "Continuar" : "Começar"}</button>
-              <button type="button" onClick={dismissBalloon} className="h-11 rounded-md px-4 text-sm font-semibold text-ink-muted transition-colors duration-150 hover:bg-surface-300">Agora não</button>
+              <button type="button" onClick={() => setOnboard(true)} className="rounded-md bg-brand text-on-brand h-11 px-5 text-sm font-semibold shadow-[var(--so-btn-shine),0_1px_2px_rgba(31,27,46,0.2)] transition-colors duration-200 hover:bg-brand-hover lg:h-9">{progress.done.length ? "Continuar" : "Começar"}</button>
+              <button type="button" onClick={dismissBalloon} className="h-11 rounded-md px-4 text-sm font-semibold text-ink-muted transition-colors duration-150 hover:bg-surface-300 lg:h-9">Agora não</button>
             </div>
           )}
 
-          <main id="conteudo" key={path} className={`so-enter flex-1 w-full mx-auto ${wide ? "max-w-none px-3 lg:px-4 pb-24 lg:pb-4 pt-3 lg:pt-4" : "max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12 pt-5 lg:pt-7"}`}>{role && !canAccess(role, path) ? <NoAccess home={homeFor(role)} /> : children}</main>
+          <main id="conteudo" key={path} className={`so-enter flex-1 w-full mx-auto ${wide ? "max-w-none px-3 lg:px-4 pb-24 lg:pb-4 pt-2 lg:pt-2" : "max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12 pt-5 lg:pt-7"}`}>{role && !canAccess(role, path) ? <NoAccess home={homeFor(role)} /> : children}</main>
         </div>
       </div>
       <nav aria-label="Atalhos" className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-200/90 shadow-[0_-8px_24px_-12px_rgba(31,27,46,0.14)] backdrop-blur-md pb-[env(safe-area-inset-bottom)]">

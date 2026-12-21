@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, Minus, Plus, Receipt, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
+import { Lock, Minus, Plus, Receipt, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
 import { api, useDb, useRemoteState } from "@/lib/store";
-import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO, plural } from "@/lib/format";
+import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
 import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, matchesPatient, toMin } from "@/lib/agenda";
-import { Button, Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
-import { AgendaTabs } from "@/components/agenda-tabs";
+import { DAY_END_H, DAY_START_H, cardBox, gridMinWidth, gridTemplate, laneBox, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
+import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
+import { AgendaToolbar } from "@/components/agenda-toolbar";
+import { AgendaMiniCalendar } from "@/components/agenda-mini-calendar";
 import { AppointmentForm } from "@/components/appointment-form";
 import { AppointmentCheckout } from "@/components/appointment-checkout";
 import { STATUS_CARD, StatusCheck, StatusPopover, proColor, proTint } from "@/components/agenda-status";
@@ -17,7 +19,7 @@ import { useAction } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
 import { useAppointmentActions } from "@/components/appointment-actions";
 
-const START = 7, END = 22;
+const START = DAY_START_H, END = DAY_END_H;
 const KIND = { consultation: "Consulta", return: "Retorno", personal: "Pessoal" };
 const HATCH = "repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px)";
 const initials = (n: string) => { const p = n.trim().split(/\s+/); return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
@@ -49,9 +51,10 @@ export default function Page() {
   const [now, setNow] = useState(() => new Date());
   const scroller = useRef<HTMLDivElement>(null);
 
-  // Ajusta a altura da grade ao que sobra da janela (abaixo dela, só o respiro da página).
+  // Ajusta a altura da grade ao que sobra da janela (abaixo dela, só o respiro da página). Mínimo de 5 horas (5 x 96 px) mais o cabeçalho.
   useEffect(() => {
-    const fit = () => { const el = scroller.current; if (el) el.style.maxHeight = `${Math.max(448, window.innerHeight - el.getBoundingClientRect().top - 52)}px`; };
+    // No desktop o respiro é pequeno; no celular a barra inferior (64 px) cobre o rodapé, então sobra mais.
+    const fit = () => { const el = scroller.current; if (el) el.style.maxHeight = `${Math.max(320, window.innerHeight - el.getBoundingClientRect().top - (window.innerWidth >= 1024 ? 16 : 80))}px`; };
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
@@ -86,11 +89,8 @@ export default function Page() {
     arrowright: () => setDay(addDays(day, view === "day" ? 1 : 7)),
   }, ready);
 
-  const grid = useMemo(() => {
-    const first = fromISODate(month + "-01");
-    const start = new Date(first); start.setDate(1 - first.getDay());
-    return Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return toISODate(d); });
-  }, [month]);
+  // O mini-calendário acompanha o dia selecionado (setas, "Hoje", atalhos e busca mudam o dia, e o mês deve seguir).
+  useEffect(() => { setMonth(day.slice(0, 7)); }, [day]);
 
   const matches = useMemo(() => {
     if (!db || query.trim().length < 2) return [];
@@ -135,8 +135,9 @@ export default function Page() {
   const presetPro = (col: Col) => (col.mode === "pro" && col.key !== NO_PROFESSIONAL ? col.key : undefined);
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Dia por profissional: coluna larga o bastante para nome e sobrenome; no celular a grade rola na horizontal.
-  const minCol = view === "week" ? Math.round(colW * 0.6) : colW;
-  const gridCols = `56px repeat(${columns.length}, ${minCol}px)`;
+  // As colunas dividem a largura que sobra (1fr), com mínimo para não esmagar o nome; cabeçalho e corpo usam a mesma definição.
+  const minCol = minColumnWidth(view, colW);
+  const gridCols = gridTemplate(columns.length, minCol);
   const setStatus = async (a: Appointment, s: Appointment["status"]) => {
     if (s === "cancelled" && a.status !== "cancelled" && !(await actions.confirmCancel(a, name(a)))) return;
     await run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
@@ -144,8 +145,10 @@ export default function Page() {
   
   const apptCard = (a: Appointment & { lane: number; lanes: number }, col: Col) => {
     const who = name(a);
-    const top = Math.max(0, (toMin(a.time!) - START * 60) * ppm);
-    const height = Math.max(28, a.durationMinutes * ppm - 2);
+    // Corta o que sai da janela das 7h às 22h. Inteiro fora dela continua aparecendo como antes (nunca esconder um agendamento).
+    const { top, height } = cardBox(toMin(a.time!), a.durationMinutes, ppm, START * 60, END * 60)
+      ?? { top: Math.max(0, (toMin(a.time!) - START * 60) * ppm), height: Math.max(28, a.durationMinutes * ppm - 2) };
+    const lane = laneBox(a.lane, a.lanes);
     const pro = proOf(a.professionalId);
     const what = a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind];
     const personal = a.kind === "personal";
@@ -153,7 +156,7 @@ export default function Page() {
     const parts = who.trim().split(/\s+/);
     const shortName = personal || parts.length < 3 ? who : `${parts[0]} ${parts[parts.length - 1]}`; // nome e sobrenome
     return (
-      <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${(a.lane / a.lanes) * 100}% + 2px)`, width: `calc(${100 / a.lanes}% - 4px)` }}>
+      <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${lane.left}% + 2px)`, width: `calc(${lane.width}% - 4px)` }}>
         <button type="button" onClick={() => setForm({ editing: a })} aria-label={aria} title={aria}
           style={personal || colorBy === "status" ? undefined : { background: proTint(pro?.color), borderLeftColor: proColor(pro?.color) }}
           className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 pr-14 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
@@ -244,36 +247,13 @@ export default function Page() {
 
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
-    <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 sm:justify-between">
-        <AgendaTabs />
-      </div>
-      <div className={cx("grid gap-4", side && "xl:grid-cols-[232px_1fr]")}>
-        <div className={cx("space-y-4 xl:max-h-[calc(100dvh-15.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
-          <Card className="hidden p-3 xl:block">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="font-semibold first-letter:uppercase">{fromISODate(month + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2>
-              <div className="flex gap-1">
-                <button type="button" aria-label="Mês anterior" onClick={() => shiftMonth(-1)} className="rounded-md p-1.5 hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
-                <button type="button" aria-label="Próximo mês" onClick={() => shiftMonth(1)} className="rounded-md p-1.5 hover:bg-surface-300"><ChevronRight className="size-4" /></button>
-              </div>
-            </div>
-            <div className="grid grid-cols-7 text-center text-xs text-ink-muted mb-1" aria-hidden>{["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}</div>
-            <div className="grid grid-cols-7 gap-0.5">
-              {grid.map((d) => {
-                const n = everyone(d).length;
-                return (
-                  <button key={d} type="button" onClick={() => setDay(d)} aria-label={`${dateLong(d)}${n ? `, ${plural(n, "compromisso", "compromissos")}` : ""}`} aria-pressed={d === day}
-                    className={cx("relative grid h-7 place-items-center rounded-full text-xs",
-                      d.slice(0, 7) !== month && "text-ink-muted/60",
-                      d === day ? "bg-brand text-on-brand font-bold" : d === todayISO() ? "font-bold ring-1 ring-brand" : "hover:bg-surface-300")}>
-                    {Number(d.slice(8))}
-                    {n > 0 && d !== day && <span aria-hidden className="absolute bottom-0.5 size-1 rounded-full bg-brand" />}
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
+    <div className="w-full space-y-2">
+      <AgendaToolbar side={side} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={view} onView={setView} hideWeekend={hideWeekend} onHideWeekend={setHideWeekend}
+        onPrev={() => setDay(addDays(day, view === "day" ? -1 : -7))} onNext={() => setDay(addDays(day, view === "day" ? 1 : 7))} onToday={() => setDay(todayISO())}
+        onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })} />
+      <div className={cx("grid gap-3", side && "xl:grid-cols-[232px_1fr]")}>
+        <div className={cx("space-y-3 xl:max-h-[calc(100dvh-9.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
+          <AgendaMiniCalendar month={month} day={day} count={(d) => everyone(d).length} onSelect={setDay} onShift={shiftMonth} />
           <button type="button" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}
             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-border-strong text-sm font-semibold xl:hidden">
             <SlidersHorizontal aria-hidden className="size-4" />Profissionais, busca e legenda
@@ -282,41 +262,26 @@ export default function Page() {
         </div>
 
         <Card className="min-w-0 p-0 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-b border-border p-3 sm:justify-start">
-            <div className="flex items-center gap-1">
-              <button type="button" aria-label={side ? "Ocultar calendário e configurações" : "Mostrar calendário e configurações"} aria-expanded={side} title={side ? "Ocultar painel" : "Mostrar painel"} onClick={() => setSide((v) => !v)} className="hidden size-10 place-items-center rounded-md hover:bg-surface-300 xl:grid">{side ? <ChevronsLeft aria-hidden className="size-4" /> : <ChevronsRight aria-hidden className="size-4" />}</button>
-              <button type="button" aria-label="Anterior" onClick={() => setDay(addDays(day, view === "day" ? -1 : -7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
-              <button type="button" onClick={() => setDay(todayISO())} title="Atalho: T" aria-keyshortcuts="T" className="rounded-md border border-border-strong h-10 px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
-              <button type="button" aria-label="Próximo" onClick={() => setDay(addDays(day, view === "day" ? 1 : 7))} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
-            </div>
-            <h2 className="order-last w-full text-center text-sm font-semibold text-brand first-letter:uppercase sm:order-none sm:w-auto sm:min-w-48 sm:flex-1 sm:text-left" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-            {view === "week" && <label className="flex min-h-10 items-center gap-1.5 text-xs"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => setHideWeekend(e.target.checked)} />Sem fim de semana</label>}
-            <Segmented size="sm" label="Visualização" value={view} onChange={setView} options={[{ value: "day", label: "Dia" }, { value: "week", label: "Semana" }]} />
-            <Button size="sm" variant="secondary" onClick={() => setBlockForm({ date: day })}><Lock aria-hidden className="size-4" />Bloquear</Button>
-            <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={() => setForm({ preset: { date: day } })}><Plus aria-hidden className="size-4" />Adicionar</Button>
-            </div>
-          </div>
 
           {dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
           {!dayEmpty && (
             <div ref={scroller} className="isolate overflow-auto">
-              <div style={{ minWidth: 56 + columns.length * minCol }}>
+              <div style={{ minWidth: gridMinWidth(columns.length, minCol) }}>
                 <div className="sticky top-0 z-50 grid border-b border-border bg-surface-200" style={{ gridTemplateColumns: gridCols }}>
                   <div className="sticky left-0 z-40 bg-surface-200" />
                   {columns.map(({ id, date: d, col }) => {
                     const untimed = colAppts(d, col).filter((a) => !a.time);
                     return (
                       <div key={id} className="border-l border-border">
-                        <div className="px-2 py-2 text-center">
+                        <div className="px-2 py-1.5 text-center">
                           {view === "week"
                             ? (
                               <button type="button" onClick={() => { setDay(d); setView("day"); }} className={cx("min-h-10 text-xs font-semibold first-letter:uppercase", d === todayISO() && "text-brand")}>
                                 {fromISODate(d).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} <span className={cx("inline-grid size-6 place-items-center rounded-full", d === todayISO() && "bg-brand text-on-brand")}>{Number(d.slice(8))}</span>
                               </button>
                             )
-                            : <div className="flex flex-col items-center gap-1" title={col.name}>
-                              <span aria-hidden className="grid size-9 place-items-center rounded-full text-xs font-bold"
+                            : <div className="flex min-h-9 items-center justify-center gap-2" title={col.name}>
+                              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold"
                                 style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? "?" : initials(col.name)}</span>
                               <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
                             </div>}
@@ -334,7 +299,7 @@ export default function Page() {
                 <div className="relative">
                   <div className="grid" style={{ gridTemplateColumns: gridCols, height: (END - START) * hourPx }}>
                     <div className="sticky left-0 z-40 bg-surface-200">
-                      {hours.map((h) => <span key={h} className={cx("absolute right-2 text-[10px] text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
+                      {hours.map((h) => <span key={h} className={cx("absolute right-2 text-xs text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
                     </div>
                     {columns.map(({ id, date: d, col }) => {
                       const placed = layoutLanes(colAppts(d, col).filter((a) => a.time).map((a) => ({ ...a, start: toMin(a.time!), end: toMin(a.time!) + a.durationMinutes })));
@@ -343,8 +308,14 @@ export default function Page() {
                           {Array.from({ length: ((END - START) * 60) / step }, (_, i) => {
                             const min = START * 60 + i * step;
                             return (
-                              <button key={i} type="button" aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={min % 60 === 0 ? 0 : -1}
+                              <button key={i} type="button" data-slot aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={min % 60 === 0 ? 0 : -1}
                                 onClick={() => setForm({ preset: { date: d, time: fmtMin(min), professionalId: presetPro(col) } })}
+                                onKeyDown={(e) => {
+                                  // Setas e Home/End andam entre os horários da coluna (os de meia hora não entram na ordem do Tab).
+                                  const slots = Array.from(e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>("button[data-slot]"));
+                                  const to = neighborSlot(slots.indexOf(e.currentTarget), e.key, slots.length);
+                                  if (to !== null) { e.preventDefault(); slots[to].focus(); slots[to].scrollIntoView({ block: "nearest" }); }
+                                }}
                                 className={cx("absolute inset-x-0 hover:bg-brand-soft/60 focus:bg-brand-soft", min % 60 === 0 ? "border-t border-border" : "border-t border-dotted border-border/60")}
                                 style={{ top: i * step * ppm, height: step * ppm }} />
                             );

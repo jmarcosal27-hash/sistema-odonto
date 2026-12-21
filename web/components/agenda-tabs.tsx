@@ -28,11 +28,12 @@ function useCounts(): Record<string, number> {
   };
 }
 
-export function AgendaTabs() {
+/** `compact`: sem ícones e sem centralizar, para dividir a linha com a barra da agenda. */
+export function AgendaTabs({ compact = false }: { compact?: boolean } = {}) {
   const path = usePathname();
   const counts = useCounts();
   return (
-    <nav aria-label="Seções da agenda" className="sm:flex sm:justify-center">
+    <nav aria-label="Seções da agenda" className={compact ? undefined : "sm:flex sm:justify-center"}>
       <ul className="grid grid-cols-4 rounded-md bg-surface-300 p-1 gap-1 sm:inline-flex">
         {TABS.map(({ href, label, icon: Icon }) => {
           const n = counts[href] ?? 0;
@@ -40,7 +41,7 @@ export function AgendaTabs() {
             <li key={href}>
               <Link href={href} aria-current={path === href ? "page" : undefined}
                 className={cx("flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md h-9 px-1 text-[13px] sm:px-4 sm:text-sm font-semibold", path === href ? "bg-surface-200 shadow-sm" : "text-ink-muted hover:text-ink")}>
-                <Icon aria-hidden className="hidden size-4 sm:block" />{label}
+                <Icon aria-hidden className={cx("size-4", compact ? "hidden" : "hidden sm:block")} />{label}
                 {n > 0 && <><span aria-hidden className="min-w-5 rounded-md bg-brand-soft px-1.5 text-center text-[11px] font-bold leading-5 text-brand tabular-nums">{n}</span><span className="sr-only">, {n} {n > 1 ? "pendentes" : "pendente"}</span></>}
               </Link>
             </li>

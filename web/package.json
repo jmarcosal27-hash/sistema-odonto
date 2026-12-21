@@ -7,7 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types lib/format.test.mts && node --experimental-strip-types lib/odontogram.test.mts && node --experimental-strip-types lib/roles.test.mts && node --experimental-strip-types lib/mcp/mcp.test.mts && node --experimental-strip-types lib/agenda.test.mts"
+    "test": "node --experimental-strip-types lib/format.test.mts && node --experimental-strip-types lib/odontogram.test.mts && node --experimental-strip-types lib/roles.test.mts && node --experimental-strip-types lib/mcp/mcp.test.mts && node --experimental-strip-types lib/agenda.test.mts && node --experimental-strip-types lib/agenda-layout.test.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
