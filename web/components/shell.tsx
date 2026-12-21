@@ -184,7 +184,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <button type="button" aria-label="Abrir menu" onClick={() => setDrawer(true)} className="lg:hidden grid size-11 place-items-center rounded-md transition-colors duration-150 hover:bg-surface-300"><Menu aria-hidden className="size-5" /></button>
             <LogoIcon size={32} className="hidden sm:block lg:hidden shrink-0 rounded-md" />
             <div className="min-w-0 flex-1 flex items-baseline gap-3">
-              <h1 className="text-xl lg:text-[28px] lg:leading-9 font-semibold tracking-[-0.025em] truncate">{title}</h1>
+              <h1 className="text-xl lg:text-[28px] lg:leading-9 font-semibold tracking-[-0.025em] truncate md:shrink-0">{title}</h1>
               <p className="hidden md:block min-w-0 truncate text-sm text-ink-muted first-letter:uppercase">{[todayLong, mounted && db?.profile.clinicName].filter(Boolean).join(" · ")}</p>
             </div>
             <button type="button" onClick={() => setSearch(true)} aria-label="Buscar paciente, tela ou ação (Ctrl+K)" aria-keyshortcuts="Control+K"
