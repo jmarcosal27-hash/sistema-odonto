@@ -4,7 +4,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Banknote, CalendarDays, Check, Clock, Plus, Stethoscope, Timer, Trash2, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
 import type { Appointment, AppointmentKind, AppointmentProcedure, AppointmentStatus } from "@/lib/types";
 import { MANUAL_COLORS } from "@/lib/appointment-extras";
-import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, outsideWorkingHours, nextFreeSlot, procedureTotals, repeatDates } from "@/lib/agenda";
+import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, closedDayMessage, findConflict, outsideWorkingHours, nextFreeSlot, procedureTotals, repeatDates } from "@/lib/agenda";
 import { allProcedures, api, useDb } from "@/lib/store";
 import { dateBR, money, parseMoney, todayISO, plural } from "@/lib/format";
 import { Modal, Button, Field, Input, Segmented, Select, Textarea, ErrorNote, cx } from "./ui";
@@ -82,6 +82,8 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
     return dates.flatMap((date) => {
       const c = findConflict(db, { id: editing?.id, date, time: a.time, durationMinutes: duration, status: a.status ?? "to_confirm", professionalId: a.professionalId, roomId: a.roomId });
       if (c) return [{ date, text: c.text }];
+      const shut = closedDayMessage(db.holidays, { date, time: a.time, status: a.status ?? "to_confirm" });
+      if (shut) return [{ date, text: shut }];
       // Fora do expediente do profissional também pede encaixe consciente (mesma regra que o salvar aplica).
       const off = outsideWorkingHours(db.professionals.find((p) => p.id === a.professionalId), { date, time: a.time, durationMinutes: duration, status: a.status ?? "to_confirm" });
       return off ? [{ date, text: off }] : [];

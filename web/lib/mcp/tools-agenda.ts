@@ -26,11 +26,11 @@ const toPro = (r: Row): Professional => ({ id: String(r.id), name: String(r.name
 
 /** Dados que as regras de conflito precisam: compromissos e bloqueios do dia e a lista de profissionais da clínica. */
 async function agendaDb(ctx: ToolCtx, dates: string[]) {
-  const [appointments, blocks, pros, rooms] = await Promise.all([
+  const [appointments, blocks, pros, rooms, hols] = await Promise.all([
     ctx.db.rows("appointments", { in: { date: dates }, limit: 2000 }), ctx.db.rows("time_blocks", { in: { date: dates }, limit: 2000 }), ctx.db.rows("professionals", { limit: 500 }),
-    ctx.db.rows("rooms", { limit: 200 }),
+    ctx.db.rows("rooms", { limit: 200 }), ctx.db.rows("clinic_holidays", { limit: 500 }),
   ]);
-  return { appointments: appointments.map(toAppt), timeBlocks: blocks.map(toBlock), professionals: pros.map(toPro), rooms: rooms.map(toRoom) };
+  return { appointments: appointments.map(toAppt), timeBlocks: blocks.map(toBlock), professionals: pros.map(toPro), rooms: rooms.map(toRoom), holidays: hols.map((h) => ({ id: String(h.id), date: String(h.date).slice(0, 10), name: String(h.name), closed: !!h.closed })) };
 }
 
 /** Profissional por id ou por nome (nome exato sem acento/caixa, ou único que contenha o texto). */

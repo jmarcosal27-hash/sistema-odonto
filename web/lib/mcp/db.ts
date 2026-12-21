@@ -5,7 +5,7 @@ import type { McpStore, Q, Row } from "./store.ts";
 // access_grants, stripe_events...) não existem para o MCP: LLM não vê token, cobrança nem auditoria.
 
 export const TABLES = [
-  "patients", "patient_events", "appointments", "time_blocks", "waitlist_entries", "recall_states", "professionals", "rooms",
+  "patients", "patient_events", "appointments", "time_blocks", "waitlist_entries", "recall_states", "professionals", "rooms", "clinic_holidays",
   "treatments", "installments", "expenses", "treatment_plans", "plan_items", "budgets",
   "clinical_notes", "odontograms", "anamnesis_templates", "anamnesis_records", "prescriptions", "prescription_items", "medications",
   "prescription_templates", "certificates", "custom_documents", "patient_files",

@@ -47,6 +47,7 @@ const T: Record<string, Row[]> = {
     { id: P2, clinic_id: B, full_name: "Maria Outra Clinica", cpf: null, phone: null, recall_enabled: true, archived_at: null, created_at: "2026-01-01T00:00:00Z" },
   ],
   professionals: [{ id: PRO_A, clinic_id: A, name: "Dra. Jaciara", color: "#2563eb", active: true }, { id: PRO_B, clinic_id: B, name: "Dr. Beto", color: "#16a34a", active: true }],
+  clinic_holidays: [{ id: nid(), clinic_id: A, date: "2026-12-31", name: "Recesso", closed: true }, { id: nid(), clinic_id: B, date: "2026-12-29", name: "Recesso de B", closed: true }],
   rooms: [{ id: ROOM_A1, clinic_id: A, name: "Sala 1", active: true }, { id: ROOM_A2, clinic_id: A, name: "Sala 2", active: true }, { id: ROOM_A3, clinic_id: A, name: "Sala antiga", active: false }, { id: ROOM_B, clinic_id: B, name: "Sala de B", active: true }],
   clinic_members: [
     { id: OWNER_A, clinic_id: A, user_id: "uuid-owner", role: "owner", status: "active", professional_name: "Dra. Jaciara", cro: "123", invited_email: null, created_at: "2026-01-01T00:00:00Z" },
@@ -425,6 +426,11 @@ assert.ok(!toolNames.some((n: string) => /token|stripe|assinatura|cobranca|senha
 for (const forbidden of ["mcp_tokens", "mcp_audit_log", "access_grants", "stripe_events", "clinics"]) assert.ok(!(TABLES as readonly string[]).includes(forbidden), forbidden);
 assert.equal(data(await call(tW.token, tool("salvar_profissional", { nome: "Dr. Novo", cor: "#112233" }))).profissional.nome, "Dr. Novo");
 r = await call(tW.token, tool("salvar_profissional", { nome: "DRA. jaciara" })); assert.ok(isErr(r), "nome repetido");
+// WP-09: dia fechado pela clínica pede encaixe consciente (mesma regra da tela); recesso de outra clínica não vale.
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-31", hora: "09:00", profissional_id: PRO_A }));
+assert.ok(isErr(r) && /clínica está fechada.*Recesso/.test(res(r).content[0].text), "recesso fecha o dia");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-29", hora: "09:00", profissional_id: PRO_A })); assert.ok(!isErr(r), "recesso de outra clínica não vale");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-31", hora: "09:00", profissional_id: PRO_A, forcar_encaixe: true })); assert.ok(!isErr(r), "encaixe consciente no dia fechado");
 // WP-07: salas. Mesma sala no mesmo horário conflita (com outro profissional também); outra clínica e sala inativa são recusadas.
 assert.deepEqual(data(await call(tW.token, tool("listar_salas", {}))).salas.map((x: any) => x.nome).sort(), ["Sala 1", "Sala 2", "Sala antiga"], "só as salas da própria clínica");
 const roomPro2 = data(await call(tW.token, tool("salvar_profissional", { nome: "Dr. Sala" }))).profissional;

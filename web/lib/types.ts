@@ -1,5 +1,6 @@
 import type { WorkingHours } from "./availability";
 import type { AppointmentSession } from "./appointment-extras";
+import type { ClinicHoliday } from "./holidays";
 
 export type ToothCondition =
   | "healthy" | "erupting" | "decayed" | "failed_restoration" | "fractured"
@@ -566,6 +567,8 @@ export interface Db {
   prosthesisEvents: ProsthesisEvent[];
   professionals: Professional[];
   rooms: Room[];
+  /** Feriados e recessos cadastrados pela clínica (os nacionais saem da regra em lib/holidays.ts). */
+  holidays: ClinicHoliday[];
   timeBlocks: TimeBlock[];
   insurers: Insurer[];
   insurerPrices: InsurerPrice[];

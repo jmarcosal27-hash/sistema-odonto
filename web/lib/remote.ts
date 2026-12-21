@@ -33,6 +33,7 @@ import { MAX_BLOCK_DAYS, MAX_REPEAT, canDeleteAppointment, prepareAppointment, t
 import { checkSeries, seriesProblem } from "./appointment-series";
 import { normalizeWorkingHours, validateWorkingHours, type WorkingHours } from "./availability";
 import { checkRoomName } from "./rooms";
+import { checkHoliday, type ClinicHoliday } from "./holidays";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -164,7 +165,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -195,6 +196,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       }),
       // Salas (migration 20261222000002); se ainda não aplicada, a lista vem vazia.
       optional("rooms", [["name", true], ["id", true]]),
+      // Feriados e recessos da clínica (migration 20261222000004); se ainda não aplicada, a lista vem vazia.
+      optional("clinic_holidays", [["date", true], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -308,6 +311,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       procedureName: r.procedure_name as string, professionalName: s(r.professional_name), performedAt: r.performed_on as string, billedCents: r.billed_cents as number,
       paidCents: r.paid_cents as number, glossCents: r.gloss_cents as number, glossReason: s(r.gloss_reason), status: r.status as BillingItem["status"],
     })),
+    holidays: (holR as Row[]).map((r): ClinicHoliday => ({ id: r.id as string, date: String(r.date).slice(0, 10), name: r.name as string, closed: !!r.closed })),
     rooms: (roomR as Row[]).map((r): Room => ({ id: r.id as string, name: r.name as string, active: r.active as boolean })),
     timeBlocks: (tblocks as Row[]).map((r): TimeBlock => ({
       id: r.id as string, professionalId: s(r.professional_id), date: r.date as string,
@@ -613,6 +617,21 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         await q(sb.from("appointments").update({ status }).eq("id", id));
         const a = db.appointments.find((x) => x.id === id);
         if (a && status === "done") await touchVisit(a.patientId, a.date);
+      }),
+    },
+
+    holidays: {
+      save: (h: { id?: string; date: string; name: string; closed: boolean }) => run(async () => {
+        const { sb, session, db } = ctx();
+        const clean = checkHoliday(h, db.holidays, h.id);
+        if (h.id) {
+          const rows = await q(sb.from("clinic_holidays").update(clean).eq("id", h.id).select("id"));
+          if (!rows?.length) throw new Error("Sem permissão para isso. Só o dono da clínica gerencia os feriados.");
+        } else await q(sb.from("clinic_holidays").insert({ ...clean, clinic_id: session.clinicId }));
+      }),
+      remove: (id: string) => run(async () => {
+        const rows = await q(ctx().sb.from("clinic_holidays").delete().eq("id", id).select("id"));
+        if (!rows?.length) throw new Error("Sem permissão para isso. Só o dono da clínica gerencia os feriados.");
       }),
     },
 

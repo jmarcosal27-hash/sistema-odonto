@@ -13,7 +13,9 @@ import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { unavailableRanges, weeklyGridWindow } from "@/lib/availability";
 import { sessionLabel } from "@/lib/appointment-extras";
 import { AgendaAllDay } from "@/components/agenda-all-day";
-import { birthdaysOnDay, holidaysOn, untimedOf, type Holiday } from "@/lib/agenda-day-markers";
+import { birthdaysOnDay, untimedOf } from "@/lib/agenda-day-markers";
+import { holidaysOnDate } from "@/lib/holidays";
+import { HolidayDialog } from "@/components/holiday-dialog";
 import { AgendaToolbar } from "@/components/agenda-toolbar";
 import { AgendaQuickActions } from "@/components/agenda-quick-actions";
 import { TreatmentForm } from "@/components/treatment-form";
@@ -32,8 +34,6 @@ import { useAction, useToast } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
 import { useAppointmentActions } from "@/components/appointment-actions";
 
-/** Feriados virão do cadastro (WP-09). Enquanto não houver fonte, nenhum aparece. */
-const HOLIDAYS: Holiday[] = [];
 const KIND = { consultation: "Consulta", return: "Retorno", personal: "Pessoal" };
 const HATCH = "repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px)";
 const initials = (n: string) => { const p = n.trim().split(/\s+/); return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
@@ -58,6 +58,7 @@ export default function Page() {
   const [hideWeekend, setHideWeekend] = useState(DEFAULT_PREFS.hideWeekend);
   const [showSettings, setShowSettings] = useState(false);
   const [managingRooms, setManagingRooms] = useState(false);
+  const [managingHolidays, setManagingHolidays] = useState(false);
   const [treat, setTreat] = useState(false);
   const [sale, setSale] = useState(false);
   const prefsLoaded = useRef(false);
@@ -235,6 +236,7 @@ export default function Page() {
             <span aria-hidden className="size-3 rounded-full border border-dashed border-ink-muted" />Sem profissional</label></li>
         </ul>
         {!hasPros && <p className="mt-1 text-xs text-ink-muted">{isOwner ? "Cadastre os dentistas em Gerenciar para ver uma coluna por profissional." : "O dono da clínica cadastra os profissionais."}</p>}
+        {isOwner && <button type="button" onClick={() => setManagingHolidays(true)} className="mt-1 ml-2 inline-flex h-10 items-center rounded-md px-1 text-xs font-semibold text-brand hover:bg-brand-soft">Feriados e recessos</button>}
         {isOwner && <button type="button" onClick={() => setManagingRooms(true)} className="mt-1 inline-flex h-10 items-center rounded-md px-1 text-xs font-semibold text-brand hover:bg-brand-soft">Salas e cadeiras{db.rooms.length ? ` (${db.rooms.length})` : ""}</button>}
       </div>
       <div className="space-y-1.5 text-xs">
@@ -317,7 +319,7 @@ export default function Page() {
                                 style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? "?" : initials(col.name)}</span>
                               <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
                             </div>}
-                          <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOn(d, HOLIDAYS) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} nameOf={name} onOpen={(a) => setForm({ editing: a })} />
+                          <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOnDate(d, db.holidays).map((h) => ({ date: h.date, label: h.closed ? `${h.label} (fechado)` : h.label })) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} nameOf={name} onOpen={(a) => setForm({ editing: a })} />
                         </div>
                       </div>
                     );
@@ -384,6 +386,7 @@ export default function Page() {
       {blockForm && <BlockDialog db={db} preset={blockForm} onClose={() => setBlockForm(null)} />}
       {blockView && <BlockDetail block={blockView} professionalName={proOf(blockView.professionalId)?.name} onClose={() => setBlockView(null)} />}
       {managing && <ProfessionalsDialog professionals={db.professionals as Professional[]} onClose={() => setManaging(false)} />}
+      {managingHolidays && <HolidayDialog holidays={db.holidays} onClose={() => setManagingHolidays(false)} />}
       {managingRooms && <RoomsDialog rooms={db.rooms} onClose={() => setManagingRooms(false)} />}
     </div>
   );

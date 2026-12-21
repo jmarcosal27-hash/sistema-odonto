@@ -4,6 +4,7 @@
 
 import type { Appointment, AppointmentProcedure, AppointmentStatus, Db, Professional, Room } from "./types";
 import { roomIssue } from "./rooms.ts";
+import { closedHoliday, type ClinicHoliday } from "./holidays.ts";
 import { checkColor, checkSession } from "./appointment-extras.ts";
 import { describeDay, dayWindows, fitsWorkingHours, LEGACY_END_MIN, LEGACY_START_MIN } from "./availability.ts";
 
@@ -97,6 +98,13 @@ export function findConflict(db: Pick<Db, "appointments" | "timeBlocks">, a: Can
   return null;
 }
 
+/** Mensagem se o dia está fechado por feriado/recesso cadastrado pela clínica; null caso contrário. Sem horário ou cancelado: nunca bloqueia. */
+export function closedDayMessage(holidays: ClinicHoliday[] | undefined, a: Pick<Appointment, "date" | "time" | "status">): string | null {
+  if (!a.time || a.status === "cancelled") return null;
+  const h = closedHoliday(a.date, holidays);
+  return h ? `A clínica está fechada nesse dia (${h.name}).` : null;
+}
+
 /**
  * Mensagem se o atendimento cai fora do expediente configurado do profissional; null caso contrário.
  * Sem profissional, sem horário, cancelado ou sem expediente configurado para o dia: nunca bloqueia.
@@ -111,7 +119,7 @@ export function outsideWorkingHours(pro: Pick<Professional, "name" | "workingHou
  * Valida e limpa um agendamento antes de gravar. Compartilhado pelas duas camadas de dados.
  * Encaixe (`forced`) ignora conflito de horário, mas nunca profissional inexistente.
  */
-export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: string }>(db: Pick<Db, "appointments" | "timeBlocks" | "professionals"> & { rooms?: Room[] }, a: T): T {
+export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: string }>(db: Pick<Db, "appointments" | "timeBlocks" | "professionals"> & { rooms?: Room[]; holidays?: ClinicHoliday[] }, a: T): T {
   const pro = a.professionalId ? db.professionals.find((p) => p.id === a.professionalId) : undefined;
   if (a.professionalId && !pro) throw new Error("Profissional não encontrado.");
   // Profissional inativo não recebe agenda nova. Quem já está marcado com ele continua editável (histórico), desde que não troque para outro inativo.
@@ -125,6 +133,8 @@ export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: st
   if (!out.forced) {
     const clash = findConflict(db, out);
     if (clash) throw new Error(`${clash.text} Marque "Forçar encaixe" para marcar mesmo assim.`);
+    const closed = closedDayMessage(db.holidays, out);
+    if (closed) throw new Error(`${closed} Marque "Forçar encaixe" para marcar mesmo assim.`);
     const off = outsideWorkingHours(pro, out);
     if (off) throw new Error(`${off} Marque "Forçar encaixe" para marcar mesmo assim.`);
   }
@@ -216,7 +226,8 @@ export const DAY_END_MIN = LEGACY_END_MIN;
  * Com `professionals` e um profissional de expediente configurado, só sugere dentro do expediente (nunca no almoço);
  * sem configuração vale a janela antiga 07:00–22:00.
  */
-export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks"> & { professionals?: Professional[] }, q: { date: string; durationMinutes: number; professionalId?: string; roomId?: string; id?: string; after?: string; step?: number }): string | null {
+export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks"> & { professionals?: Professional[]; holidays?: ClinicHoliday[] }, q: { date: string; durationMinutes: number; professionalId?: string; roomId?: string; id?: string; after?: string; step?: number }): string | null {
+  if (closedHoliday(q.date, db.holidays)) return null; // dia fechado: não sugere horário
   const step = q.step ?? 15;
   const dur = Math.max(5, q.durationMinutes);
   const pro = q.professionalId ? db.professionals?.find((p) => p.id === q.professionalId) : undefined;

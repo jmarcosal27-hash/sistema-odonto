@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { agendaPending, canDeleteAppointment, findConflict, hasEnded, needsOutcome, nextFreeSlot, outsideWorkingHours, prepareAppointment } from "./agenda.ts";
+import { agendaPending, canDeleteAppointment, findConflict, hasEnded, needsOutcome, closedDayMessage, nextFreeSlot, outsideWorkingHours, prepareAppointment } from "./agenda.ts";
 import { findDuplicates, matchesPatientQuery, samePhone, similarNames } from "./patient-match.ts";
 
 const db = (appointments: never[] = [], timeBlocks: never[] = []) => ({ appointments, timeBlocks });
@@ -123,6 +123,22 @@ assert.equal(canDeleteAppointment(undefined), true);
   assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [], professionals: pros }, { date: SAT, durationMinutes: 30, professionalId: "d1" }), null, "sábado fechado");
   assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [], professionals: pros }, { date: MON, durationMinutes: 30, professionalId: "d2" }), "07:00", "sem expediente: janela antiga");
   assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [] }, { date: MON, durationMinutes: 30 }), "07:00", "chamada antiga sem profissionais continua igual");
+}
+
+// ---------- WP-09: dia fechado por feriado/recesso ----------
+{
+  const hol = [{ id: "h1", date: "2026-12-24", name: "Recesso de fim de ano", closed: true }, { id: "h2", date: "2026-12-25", name: "Natal", closed: false }];
+  const d = { appointments: [] as never[], timeBlocks: [] as never[], professionals: [{ id: "d1", name: "A", color: "#2563eb", active: true }], holidays: hol };
+  const b = (o: Record<string, unknown>) => ({ patientId: "p1", kind: "consultation", date: "2026-12-24", time: "09:00", durationMinutes: 30, status: "to_confirm", professionalId: "d1", ...o }) as never;
+  assert.throws(() => prepareAppointment(d, b({})), /fechada nesse dia \(Recesso de fim de ano\)/);
+  assert.doesNotThrow(() => prepareAppointment(d, b({ forced: true })), "encaixe consciente no dia fechado");
+  assert.doesNotThrow(() => prepareAppointment(d, b({ date: "2026-12-25" })), "feriado aberto mantém a agenda disponível");
+  assert.doesNotThrow(() => prepareAppointment(d, b({ time: undefined })), "sem horário não bloqueia");
+  assert.doesNotThrow(() => prepareAppointment(d, b({ status: "cancelled" })));
+  assert.equal(closedDayMessage(undefined, { date: "2026-12-24", time: "09:00", status: "confirmed" }), null);
+  assert.equal(nextFreeSlot(d, { date: "2026-12-24", durationMinutes: 30 }), null, "dia fechado: nenhuma sugestão");
+  assert.equal(nextFreeSlot(d, { date: "2026-12-25", durationMinutes: 30 }), "07:00");
+  assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [] }, { date: "2026-12-24", durationMinutes: 30 }), "07:00", "sem lista de feriados nada muda");
 }
 
 console.log("agenda: ok");
