@@ -16,6 +16,8 @@ import { useAgendaUrl } from "@/lib/use-agenda-url";
 import { shiftPeriod, monthCells } from "@/lib/agenda-navigation";
 import { AgendaMonth } from "@/components/agenda-month";
 import { AgendaProgram } from "@/components/agenda-program";
+import { AgendaFiltersPanel } from "@/components/agenda-filters";
+import { applyFilters, emptyFilters, procedureOptions, type AgendaFilters } from "@/lib/agenda-filters";
 import { AgendaAllDay } from "@/components/agenda-all-day";
 import { birthdaysOnDay, untimedOf } from "@/lib/agenda-day-markers";
 import { holidaysOnDate } from "@/lib/holidays";
@@ -62,6 +64,7 @@ export default function Page() {
   const [colorBy, setColorBy] = useState<"pro" | "status">(DEFAULT_PREFS.colorBy);
   const [hideWeekend, setHideWeekend] = useState(DEFAULT_PREFS.hideWeekend);
   const [showSettings, setShowSettings] = useState(false);
+  const [filters, setFilters] = useState<AgendaFilters>(emptyFilters);
   const [managingRooms, setManagingRooms] = useState(false);
   const [managingHolidays, setManagingHolidays] = useState(false);
   const [treat, setTreat] = useState(false);
@@ -144,7 +147,8 @@ export default function Page() {
 
   const proOf = (id?: string) => db.professionals.find((p) => p.id === id);
   const isHidden = (pid?: string) => hidden.has(pid ?? NO_PROFESSIONAL);
-  const everyone = (d: string) => db.appointments.filter((a) => a.date === d && a.status !== "cancelled");
+  // Filtros (situação, paciente, procedimento, sala, cancelados) valem para as quatro visões; cancelados só aparecem se pedidos.
+  const everyone = (d: string) => applyFilters(db.appointments.filter((a) => a.date === d), filters, db.patients);
   const live = (d: string) => everyone(d).filter((a) => !isHidden(a.professionalId));
   const monday = addDays(day, -((fromISODate(day).getDay() + 6) % 7));
   const days = view === "day" ? [day] : Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d) => !hideWeekend || ![0, 6].includes(fromISODate(d).getDay()));
@@ -253,6 +257,7 @@ export default function Page() {
         <p className="flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm border border-border-strong" style={{ backgroundImage: HATCH }} />Horário bloqueado</p>
         <p className="flex items-center gap-2"><Zap aria-hidden className="size-3.5 text-warning" />Encaixe (marcado sobre outro horário)</p>
       </div>
+      <AgendaFiltersPanel value={filters} onChange={setFilters} rooms={db.rooms} procedures={procedureOptions(db.appointments)} hiddenProfessionals={hidden.size} results={total} />
       <div className="border-t border-border pt-2">
         <button type="button" aria-expanded={showSettings} aria-controls="agenda-settings" onClick={() => setShowSettings((v) => !v)}
           className="flex h-11 w-full items-center justify-between rounded-md px-1 text-sm font-semibold hover:bg-surface-300">
