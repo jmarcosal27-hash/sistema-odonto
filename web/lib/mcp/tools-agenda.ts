@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Appointment, AppointmentProcedure, AppointmentStatus, Professional, TimeBlock, Room } from "../types.ts";
 import { validateWorkingHours, type WorkingHours } from "../availability.ts";
+import { buildReport, daysBetween } from "../agenda-report.ts";
 import { blockDates, canDeleteAppointment, MAX_BLOCK_DAYS, prepareAppointment, STATUS_LABEL, toMin } from "../agenda.ts";
 import type { Row } from "./store.ts";
 import {
@@ -63,6 +64,23 @@ export const AGENDA_TOOLS: Tool[] = [
     description: "Lista as salas/cadeiras cadastradas na agenda, com id e se estão ativas. Use para obter o sala_id antes de marcar uma consulta numa sala específica. Duas consultas no mesmo horário não podem usar a mesma sala.",
     scope: ["agenda:read", "agenda:write"], input: z.object({}).strict(),
     async run(_a, ctx) { return { salas: (await ctx.db.rows("rooms", { order: [["name", true]], limit: 200 })).map((r) => ({ id: r.id, nome: r.name, ativa: r.active })) }; },
+  }),
+
+  tool({
+    name: "relatorio_agenda",
+    description: "Números agregados da agenda num período de até 62 dias: agendamentos, atendidos, faltas, cancelamentos, taxa de faltas, ocupação e horário livre. Só totais: não devolve nomes de pacientes nem dados clínicos ou financeiros. Taxa e ocupação vêm nulas quando não há base de cálculo. Remarcações não estão disponíveis por aqui (remarcacoes sempre nulo).",
+    scope: ["agenda:read", "agenda:write"],
+    input: z.object({ de: isoDate, ate: isoDate, profissional_id: uuid.optional(), sala_id: uuid.optional() }).strict(),
+    async run(a, ctx) {
+      const dates = daysBetween(a.de, a.ate);
+      if (!dates.length) throw new ToolError("A data inicial não pode ser depois da final.");
+      if (dates.length > 62) throw new ToolError("Período máximo: 62 dias.");
+      if (a.profissional_id) await need(ctx, "professionals", a.profissional_id, "Profissional");
+      if (a.sala_id) await need(ctx, "rooms", a.sala_id, "Sala");
+      const db = await agendaDb(ctx, dates);
+      const r = buildReport(db, { from: a.de, to: a.ate, professionalId: a.profissional_id, roomId: a.sala_id });
+      return { periodo: { de: a.de, ate: a.ate, dias: r.days }, agendamentos: r.scheduled, atendidos: r.done, faltas: r.noShow, cancelamentos: r.cancelled, taxa_de_faltas: r.noShowRate, ocupacao: r.occupancy, minutos_reservados: r.bookedMinutes, minutos_disponiveis: r.availableMinutes, minutos_livres: r.freeMinutes, remarcacoes: null };
+    },
   }),
 
   tool({

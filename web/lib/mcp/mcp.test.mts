@@ -433,6 +433,14 @@ r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-
 r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-31", hora: "09:00", profissional_id: PRO_A, forcar_encaixe: true })); assert.ok(!isErr(r), "encaixe consciente no dia fechado");
 // WP-07: salas. Mesma sala no mesmo horário conflita (com outro profissional também); outra clínica e sala inativa são recusadas.
 assert.deepEqual(data(await call(tW.token, tool("listar_salas", {}))).salas.map((x: any) => x.nome).sort(), ["Sala 1", "Sala 2", "Sala antiga"], "só as salas da própria clínica");
+// Relatório agregado: só números, período limitado, sem dado de paciente, só da própria clínica.
+r = await call(tA.token, tool("relatorio_agenda", { de: "2026-12-01", ate: "2026-12-31" })); assert.ok(!isErr(r), "token de leitura da agenda lê o relatório");
+const rep = data(r);
+assert.equal(rep.remarcacoes, null); assert.ok(typeof rep.agendamentos === "number");
+assert.doesNotMatch(JSON.stringify(rep), /Ana|Maria|cpf|phone|telefone|paciente/i, "relatório não carrega dado pessoal");
+r = await call(tA.token, tool("relatorio_agenda", { de: "2026-12-31", ate: "2026-12-01" })); assert.ok(isErr(r), "período invertido");
+r = await call(tA.token, tool("relatorio_agenda", { de: "2026-01-01", ate: "2026-12-31" })); assert.ok(isErr(r) && /62 dias/.test(res(r).content[0].text), "período longo demais");
+r = await call(tA.token, tool("relatorio_agenda", { de: "2026-12-01", ate: "2026-12-31", profissional_id: PRO_B })); assert.ok(isErr(r), "profissional de outra clínica");
 const roomPro2 = data(await call(tW.token, tool("salvar_profissional", { nome: "Dr. Sala" }))).profissional;
 d = data(await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "10:00", profissional_id: PRO_A, sala_id: ROOM_A1 })));
 assert.ok(d.consulta.id, "marcou na sala 1");
