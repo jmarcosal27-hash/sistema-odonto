@@ -3,7 +3,7 @@ import { jobKey, planConfirmations, runDue, type ConfirmationJob } from "./confi
 import { mockProvider } from "./mock-provider.ts";
 
 const now = new Date("2026-12-21T08:00:00");
-const ap = (o: object = {}) => ({ id: "a1", patientId: "p1", kind: "consultation", status: "to_confirm", date: "2026-12-23", time: "10:00", ...o });
+const ap = (o: object = {}) => ({ id: "a1", patientId: "p1", kind: "consultation", status: "to_confirm", date: "2026-12-23", time: "10:00", durationMinutes: 30, ...o });
 const pt = (o: object = {}) => ({ id: "p1", phone: "(11) 98888-7777", contactAllowed: true, ...o });
 const plan = (o: Record<string, unknown> = {}) => planConfirmations({ appointments: [ap()], patients: [pt()], jobs: [], now, ...o } as never);
 

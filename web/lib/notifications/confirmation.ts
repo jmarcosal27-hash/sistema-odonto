@@ -1,6 +1,7 @@
 // Programação de confirmações (simulada). Puro: não envia, não guarda, não conhece rede.
 // Reaproveita a mesma regra da aba Confirmar (needsConfirmation) para não haver duas ideias do que "precisa confirmar".
 import { needsConfirmation } from "../agenda.ts";
+import type { Appointment } from "../types";
 import type { ConfirmationProvider } from "./provider.ts";
 
 export type JobStatus = "pending" | "simulated" | "failed" | "cancelled" | "superseded";
@@ -12,7 +13,7 @@ export interface ConfirmationJob {
   dueAt: string;
   status: JobStatus; attempts: number; lastError?: string;
 }
-export interface PlanAppt { id: string; patientId?: string; kind: string; status: string; date: string; time?: string }
+export interface PlanAppt { id: string; patientId?: string; kind: Appointment["kind"]; status: Appointment["status"]; date: string; time?: string; durationMinutes: number }
 export interface PlanPatient { id: string; phone?: string; /** false = pediu para não receber. undefined = sem registro (tratado como não autorizado). */ contactAllowed?: boolean }
 
 export const MAX_ATTEMPTS = 3;
