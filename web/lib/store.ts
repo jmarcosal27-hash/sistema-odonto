@@ -22,6 +22,7 @@ import { checkRoomName } from "./rooms";
 import { checkHoliday } from "./holidays";
 import { checkEntry, type EntryDraft } from "./agenda-entries";
 import { detectReschedule } from "./reschedules";
+import { checkLot, checkStockMove, lotBalance, type MovementKind } from "./inventory";
 import { checkHofItem } from "./hof";
 import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
 import { checkMovement, checkRule, sameRuleKey } from "./cash";
@@ -34,7 +35,7 @@ import { adjustablePriceIds, checkTreatmentInput, loadRemote, makeRemoteApi, typ
 export { budgetItemsFor, loggedForAppointment } from "./remote";
 
 const KEY = "consultorio-db-v1";
-const VERSION = 17;
+const VERSION = 18;
 const listeners = new Set<() => void>();
 let cache: Db | null = null;
 
@@ -50,7 +51,7 @@ export function emptyDb(): Db {
     clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
-    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], rescheduleLog: [], rescheduleSince: new Date().toISOString(), timeBlocks: [],
+    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], rescheduleLog: [], rescheduleSince: new Date().toISOString(), inventoryProducts: [], inventoryLots: [], inventoryMovements: [], timeBlocks: [],
     cashMovements: [], cashReceipts: [], cashDays: [], commissionRules: [], commissionPayouts: [],
     insurers: [], insurerPrices: [], billingBatches: [], billingItems: [],
     templates: [
@@ -93,6 +94,7 @@ function migrate(db: Db): Db {
   db.holidays ??= [];
   db.entries ??= [];
   db.rescheduleLog ??= [];
+  db.inventoryProducts ??= []; db.inventoryLots ??= []; db.inventoryMovements ??= [];
   db.rescheduleSince ??= new Date().toISOString();
   // v11: caixa e comissões. Começam vazios; o caixa lê parcelas pagas, atendimentos recebidos e despesas que já existem.
   db.cashMovements ??= []; db.cashReceipts ??= []; db.cashDays ??= []; db.commissionRules ??= []; db.commissionPayouts ??= [];
@@ -495,6 +497,45 @@ const localApi = {
         if (!a) return;
         a.status = status;
         if (status === "done") touchVisit(db, a.patientId, a.date);
+      });
+    },
+  },
+
+  inventory: {
+    async saveProduct(p: { id?: string; name: string; unit: string; minStock: number; active?: boolean }) {
+      commit((db) => {
+        guard(db);
+        const name = p.name.trim(), unit = p.unit.trim();
+        if (!name || name.length > 80) throw new Error("Informe o nome do material (até 80 letras).");
+        if (!unit || unit.length > 20) throw new Error("Informe a unidade (ex.: un, caixa, tubete).");
+        if (!Number.isInteger(p.minStock) || p.minStock < 0) throw new Error("O estoque mínimo deve ser um número inteiro, zero ou mais.");
+        if (db.inventoryProducts.some((x) => x.id !== p.id && x.name.trim().toLowerCase() === name.toLowerCase())) throw new Error("Já existe um material com esse nome.");
+        const existing = p.id ? db.inventoryProducts.find((x) => x.id === p.id) : undefined;
+        if (p.id && !existing) throw new Error("Material não encontrado.");
+        if (existing) Object.assign(existing, { name, unit, minStock: p.minStock, active: p.active ?? existing.active });
+        else db.inventoryProducts.push({ id: uid(), name, unit, minStock: p.minStock, active: true });
+      });
+    },
+    /** Cadastra o lote e já lança a entrada inicial (tudo ou nada). */
+    async addLot(l: { productId: string; code: string; expiresOn?: string; qty: number }) {
+      commit((db) => {
+        guard(db);
+        if (!db.inventoryProducts.some((x) => x.id === l.productId)) throw new Error("Material não encontrado.");
+        checkLot(l, db.inventoryLots);
+        const id = uid(), now = new Date().toISOString();
+        const lot = { id, productId: l.productId, code: l.code.trim(), expiresOn: l.expiresOn || undefined, receivedOn: todayISO() };
+        checkStockMove({ kind: "in", qty: l.qty, reason: "" }, lot, 0, todayISO());
+        db.inventoryLots.push(lot);
+        db.inventoryMovements.push({ id: uid(), lotId: id, kind: "in", qty: l.qty, reason: "Entrada do lote", at: now });
+      });
+    },
+    async move(m: { lotId: string; kind: MovementKind; qty: number; reason: string }) {
+      commit((db) => {
+        guard(db);
+        const lot = db.inventoryLots.find((x) => x.id === m.lotId);
+        if (!lot) throw new Error("Lote não encontrado.");
+        checkStockMove(m, lot, lotBalance(db.inventoryMovements, lot.id), todayISO());
+        db.inventoryMovements.push({ id: uid(), lotId: lot.id, kind: m.kind, qty: m.qty, reason: m.reason.trim(), at: new Date().toISOString() });
       });
     },
   },
@@ -1359,6 +1400,7 @@ export const api: typeof localApi = remoteApi ? {
   rooms: remoteApi.rooms,
   holidays: remoteApi.holidays,
   entries: remoteApi.entries,
+  inventory: remoteApi.inventory,
   timeBlocks: remoteApi.timeBlocks,
   waitlist: remoteApi.waitlist,
   recall: remoteApi.recall,

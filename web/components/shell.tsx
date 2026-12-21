@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  LayoutGrid, Stethoscope, FileText, ClipboardCheck, Users, CalendarDays, BarChart3, Tags,
+  Boxes, LayoutGrid, Stethoscope, FileText, ClipboardCheck, Users, CalendarDays, BarChart3, Tags,
   Settings, CircleHelp, Search, Sun, Moon, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard,
 } from "lucide-react";
 import { cx, hasOpenModal, lockBodyScroll } from "./ui";
@@ -33,6 +33,7 @@ const GROUPS: NavGroup[] = [
     { href: "/orcamentos", label: "Orçamentos", icon: FileText },
     { href: "/atendimentos", label: "Atendimentos", icon: ClipboardCheck },
     { href: "/protese", label: "Controle de prótese", icon: FlaskConical },
+    { href: "/estoque", label: "Estoque", icon: Boxes },
   ] },
   { id: "financeiro", label: "Financeiro", items: [
     { href: "/vendas", label: "Vendas", icon: Handshake },
@@ -54,7 +55,7 @@ const TABS: NavItem[] = [
 ];
 
 const TITLES: [string, string][] = [
-  ["/indicadores", "Indicadores"], ["/atendimentos/parados", "Tratamentos parados"], ["/plano", "Plano de tratamento"], ["/orcamentos", "Orçamentos"], ["/vendas", "Vendas"], ["/protese", "Controle de prótese"], ["/atendimentos", "Atendimentos"],
+  ["/indicadores", "Indicadores"], ["/atendimentos/parados", "Tratamentos parados"], ["/plano", "Plano de tratamento"], ["/orcamentos", "Orçamentos"], ["/vendas", "Vendas"], ["/protese", "Controle de prótese"], ["/estoque", "Estoque"], ["/atendimentos", "Atendimentos"],
   ["/pacientes", "Pacientes"], ["/agenda", "Agenda"], ["/financeiro", "Financeiro"], ["/caixa", "Caixa"], ["/convenios", "Convênios"],
   ["/tabela", "Tabela de preços"], ["/ajustes/conta", "Sua assinatura"], ["/ajustes", "Ajustes"],
 ];

@@ -3,6 +3,7 @@ import type { AppointmentSession } from "./appointment-extras";
 import type { ClinicHoliday } from "./holidays";
 import type { AgendaEntry } from "./agenda-entries";
 import type { RescheduleRec } from "./reschedules";
+import type { Lot, Movement, Product } from "./inventory";
 
 export type ToothCondition =
   | "healthy" | "erupting" | "decayed" | "failed_restoration" | "fractured"
@@ -575,6 +576,10 @@ export interface Db {
   entries: AgendaEntry[];
   /** Histórico de remarcações e quando ele começou (antes disso não há número confiável). */
   rescheduleLog: RescheduleRec[];
+  /** Estoque por lote (dono e dentista). Saldo = soma das movimentações. */
+  inventoryProducts: Product[];
+  inventoryLots: Lot[];
+  inventoryMovements: Movement[];
   rescheduleSince?: string;
   timeBlocks: TimeBlock[];
   insurers: Insurer[];

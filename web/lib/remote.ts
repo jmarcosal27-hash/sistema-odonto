@@ -36,6 +36,7 @@ import { checkRoomName } from "./rooms";
 import { checkHoliday, type ClinicHoliday } from "./holidays";
 import { checkEntry, type AgendaEntry, type EntryDraft } from "./agenda-entries";
 import type { RescheduleRec } from "./reschedules";
+import { checkLot, checkStockMove, lotBalance, type MovementKind } from "./inventory";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -167,7 +168,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR, invP, invL, invM] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -204,6 +205,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       optional("agenda_entries", [["date", true], ["id", true]]),
       // Histórico de remarcações (migration 20261224000001); sem a tabela, o relatório mostra "indisponível".
       optional("appointment_changes", [["created_at", true], ["id", true]]),
+      // Estoque (migration 20261224000002); só dono e dentista leem. Sem a tabela ou sem permissão, vem vazio.
+      optional("inventory_products", [["name", true], ["id", true]]), optional("inventory_lots", [["created_at", true], ["id", true]]), optional("inventory_movements", [["created_at", true], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -319,6 +322,9 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
     })),
     rescheduleSince: (chgR as Row[]).find((r) => r.kind === "start")?.created_at as string | undefined,
     rescheduleLog: (chgR as Row[]).filter((r) => r.kind === "reschedule").map((r): RescheduleRec => ({ id: r.id as string, appointmentId: r.appointment_id as string, fromDate: String(r.from_date).slice(0, 10), fromTime: r.from_time ? String(r.from_time).slice(0, 5) : undefined, toDate: String(r.to_date).slice(0, 10), toTime: r.to_time ? String(r.to_time).slice(0, 5) : undefined, at: r.created_at as string, professionalId: (r.professional_id as string | null) ?? undefined, roomId: (r.room_id as string | null) ?? undefined })),
+    inventoryProducts: (invP as Row[]).map((r) => ({ id: r.id as string, name: r.name as string, unit: r.unit as string, minStock: r.min_stock as number, active: !!r.active })),
+    inventoryLots: (invL as Row[]).map((r) => ({ id: r.id as string, productId: r.product_id as string, code: r.code as string, expiresOn: r.expires_on ? String(r.expires_on).slice(0, 10) : undefined, receivedOn: String(r.received_on).slice(0, 10) })),
+    inventoryMovements: (invM as Row[]).map((r) => ({ id: r.id as string, lotId: r.lot_id as string, kind: r.kind as MovementKind, qty: r.qty as number, reason: (r.reason as string) ?? "", at: r.created_at as string, by: (r.created_by as string | null) ?? undefined })),
     entries: (entR as Row[]).map((r): AgendaEntry => ({ id: r.id as string, kind: r.kind as AgendaEntry["kind"], title: r.title as string, date: String(r.date).slice(0, 10), time: r.start_time ? String(r.start_time).slice(0, 5) : undefined, endTime: r.end_time ? String(r.end_time).slice(0, 5) : undefined, allDay: !!r.all_day, professionalId: (r.professional_id as string | null) ?? undefined, completed: !!r.completed })),
     holidays: (holR as Row[]).map((r): ClinicHoliday => ({ id: r.id as string, date: String(r.date).slice(0, 10), name: r.name as string, closed: !!r.closed })),
     rooms: (roomR as Row[]).map((r): Room => ({ id: r.id as string, name: r.name as string, active: r.active as boolean })),
@@ -626,6 +632,36 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         await q(sb.from("appointments").update({ status }).eq("id", id));
         const a = db.appointments.find((x) => x.id === id);
         if (a && status === "done") await touchVisit(a.patientId, a.date);
+      }),
+    },
+
+    inventory: {
+      saveProduct: (p: { id?: string; name: string; unit: string; minStock: number; active?: boolean }) => run(async () => {
+        const { sb, session, db } = ctx();
+        const name = p.name.trim(), unit = p.unit.trim();
+        if (!name || name.length > 80) throw new Error("Informe o nome do material (até 80 letras).");
+        if (!unit || unit.length > 20) throw new Error("Informe a unidade (ex.: un, caixa, tubete).");
+        if (!Number.isInteger(p.minStock) || p.minStock < 0) throw new Error("O estoque mínimo deve ser um número inteiro, zero ou mais.");
+        if (db.inventoryProducts.some((x) => x.id !== p.id && x.name.trim().toLowerCase() === name.toLowerCase())) throw new Error("Já existe um material com esse nome.");
+        const row = { name, unit, min_stock: p.minStock, ...(p.active === undefined ? {} : { active: p.active }) };
+        if (p.id) { const rows = await q(sb.from("inventory_products").update(row).eq("id", p.id).select("id")); if (!rows?.length) throw new Error("Sem permissão para o estoque."); }
+        else await q(sb.from("inventory_products").insert({ ...row, clinic_id: session.clinicId }));
+      }),
+      addLot: (l: { productId: string; code: string; expiresOn?: string; qty: number }) => run(async () => {
+        const { sb, session, db } = ctx();
+        checkLot(l, db.inventoryLots);
+        checkStockMove({ kind: "in", qty: l.qty, reason: "" }, { id: "", productId: l.productId, code: l.code, expiresOn: l.expiresOn, receivedOn: "" }, 0, new Date().toISOString().slice(0, 10));
+        const made = await q(sb.from("inventory_lots").insert({ clinic_id: session.clinicId, product_id: l.productId, code: l.code.trim(), expires_on: l.expiresOn || null }).select("id"));
+        const id = (made as Row[])?.[0]?.id as string | undefined;
+        if (!id) throw new Error("Não foi possível criar o lote.");
+        await q(sb.rpc("inventory_move", { p_lot: id, p_kind: "in", p_qty: l.qty, p_reason: "Entrada do lote" }));
+      }),
+      move: (m: { lotId: string; kind: MovementKind; qty: number; reason: string }) => run(async () => {
+        const { sb, db } = ctx();
+        const lot = db.inventoryLots.find((x) => x.id === m.lotId);
+        if (!lot) throw new Error("Lote não encontrado.");
+        checkStockMove(m, lot, lotBalance(db.inventoryMovements, lot.id), new Date().toISOString().slice(0, 10)); // aviso rápido; quem decide de verdade é o banco (trava o lote)
+        await q(sb.rpc("inventory_move", { p_lot: m.lotId, p_kind: m.kind, p_qty: m.qty, p_reason: m.reason.trim() }));
       }),
     },
 

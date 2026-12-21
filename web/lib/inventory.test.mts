@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { alerts, checkLot, checkMovement, daysToExpire, isExpired, lotBalance, productBalance, suggestLot, type Lot, type Movement, type Product } from "./inventory.ts";
+import { alerts, checkLot, checkStockMove, daysToExpire, isExpired, lotBalance, productBalance, suggestLot, type Lot, type Movement, type Product } from "./inventory.ts";
 
 const today = "2026-12-21";
 const P: Product[] = [{ id: "p1", name: "Luva M", unit: "un", minStock: 100, active: true }, { id: "p2", name: "Anestésico", unit: "tubete", minStock: 10, active: true }, { id: "p3", name: "Velho", unit: "un", minStock: 50, active: false }];
@@ -28,7 +28,7 @@ assert.equal(daysToExpire(L[3], today), null);
 assert.equal(daysToExpire({ expiresOn: "2027-01-02" }, "2026-12-30"), 3, "virada de ano");
 
 // Movimentações.
-const ok = (m: Parameters<typeof checkMovement>[0], lot = L[1], bal = 70) => checkMovement(m, lot, bal, today);
+const ok = (m: Parameters<typeof checkStockMove>[0], lot = L[1], bal = 70) => checkStockMove(m, lot, bal, today);
 assert.doesNotThrow(() => ok({ kind: "in", qty: 10, reason: "" }));
 assert.doesNotThrow(() => ok({ kind: "out", qty: -70, reason: "" }), "esvaziar exatamente");
 assert.throws(() => ok({ kind: "out", qty: -71, reason: "" }), /Saldo insuficiente: o lote tem 70/);
@@ -37,14 +37,14 @@ assert.throws(() => ok({ kind: "in", qty: -1, reason: "" }), /positiva/);
 assert.throws(() => ok({ kind: "out", qty: 1, reason: "" }), /negativa/);
 assert.throws(() => ok({ kind: "adjust", qty: -2, reason: "  " }), /justificativa/);
 assert.doesNotThrow(() => ok({ kind: "adjust", qty: -2, reason: "quebrou" }));
-assert.throws(() => checkMovement({ kind: "in", qty: 1, reason: "" }, L[1], 0, today, true), /Acesso vencido/);
+assert.throws(() => checkStockMove({ kind: "in", qty: 1, reason: "" }, L[1], 0, today, true), /Acesso vencido/);
 // Lote vencido: sai só como descarte (ajuste).
-assert.throws(() => checkMovement({ kind: "out", qty: -1, reason: "" }, L[2], 5, today), /vencido/);
-assert.doesNotThrow(() => checkMovement({ kind: "adjust", qty: -5, reason: "descarte" }, L[2], 5, today));
+assert.throws(() => checkStockMove({ kind: "out", qty: -1, reason: "" }, L[2], 5, today), /vencido/);
+assert.doesNotThrow(() => checkStockMove({ kind: "adjust", qty: -5, reason: "descarte" }, L[2], 5, today));
 // Duas retiradas "simultâneas" aplicadas em sequência sobre o saldo real: a segunda é recusada (o banco precisa garantir o mesmo com trava).
 let bal = lotBalance(M, "l2");
-checkMovement({ kind: "out", qty: -50, reason: "" }, L[1], bal, today); bal -= 50;
-assert.throws(() => checkMovement({ kind: "out", qty: -50, reason: "" }, L[1], bal, today), /Saldo insuficiente/);
+checkStockMove({ kind: "out", qty: -50, reason: "" }, L[1], bal, today); bal -= 50;
+assert.throws(() => checkStockMove({ kind: "out", qty: -50, reason: "" }, L[1], bal, today), /Saldo insuficiente/);
 // Correção por movimentação compensatória (não edita o passado).
 const fixed = [...M, mv("6", "l2", "adjust", -5, "contagem"), mv("7", "l2", "adjust", 5, "estorno da contagem")];
 assert.equal(lotBalance(fixed, "l2"), 70);

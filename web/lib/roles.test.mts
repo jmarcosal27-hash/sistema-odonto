@@ -28,3 +28,10 @@ assert.deepEqual(unknownVars("Oi {nome} {nom} {x}"), ["{nom}", "{x}"]);
 assert.equal(hasPhone("(61) 99999-0000"), true);
 assert.equal(hasPhone("123"), false);
 console.log("messages: ok");
+
+// Estoque (WP-15): dono e dentista; recepção e financeiro não.
+assert.equal(canAccess("owner", "/estoque"), true);
+assert.equal(canAccess("dentist", "/estoque"), true);
+assert.equal(canAccess("receptionist", "/estoque"), false);
+assert.equal(canAccess("finance", "/estoque"), false);
+assert.equal(canAccessStrict(undefined, "/estoque"), false);

@@ -1,0 +1,15 @@
+-- Teste do estoque (WP-15). NÃO FOI EXECUTADO (sem Postgres local). Rode em banco de teste, com a migration 20261224000002 aplicada.
+-- Estrutura igual à dos outros testes em supabase/tests: cria dados, tenta violar, confere recusas. Ajuste os ids/usuários ao seu seed.
+-- Cenários que precisam passar:
+--   1. entrada de 10 -> saldo 10
+--   2. saída de -4 -> saldo 6
+--   3. saída de -7 -> ERRO 'saldo insuficiente'
+--   4. duas sessões tentando sair -6 ao mesmo tempo: uma passa, a outra recebe 'saldo insuficiente' (saldo final 0, nunca negativo)
+--   5. saída em lote vencido -> ERRO 'lote vencido'; ajuste de descarte -> ok
+--   6. ajuste sem justificativa -> ERRO (constraint inventory_adjust_reason)
+--   7. insert direto em inventory_movements por usuário comum -> ERRO (sem policy)
+--   8. update/delete em movimentação -> ERRO (sem policy)
+--   9. recepção/financeiro: select retorna 0 linhas; inventory_move -> 'sem permissão'
+--  10. clínica B não enxerga produtos/lotes/movimentações da clínica A; lote com produto de outra clínica -> ERRO
+--  11. acesso vencido (can_write falso): leitura ok, inventory_move recusa
+do $$ begin raise notice 'roteiro do estoque: execute os cenários acima manualmente ou converta em asserts no seu ambiente de teste'; end $$;

@@ -19,7 +19,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00
 export const daysToExpire = (lot: Pick<Lot, "expiresOn">, today: string) => (lot.expiresOn ? daysBetween(today, lot.expiresOn) : null);
 
 /** Valida uma movimentação contra o saldo. Retirada acima do saldo é recusada; lote vencido não pode ter saída para uso (só ajuste de descarte). Lança Error. */
-export function checkMovement(m: { kind: MovementKind; qty: number; reason: string }, lot: Lot, balance: number, today: string, readOnly = false): void {
+export function checkStockMove(m: { kind: MovementKind; qty: number; reason: string }, lot: Lot, balance: number, today: string, readOnly = false): void {
   if (readOnly) throw new Error("Acesso vencido: o estoque fica só para consulta.");
   if (!isQty(m.qty) || m.qty === 0) throw new Error("Informe uma quantidade inteira diferente de zero.");
   if (m.kind === "in" && m.qty < 0) throw new Error("Entrada precisa ser positiva.");
