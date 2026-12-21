@@ -10,6 +10,8 @@ import type { Appointment, Professional, TimeBlock } from "@/lib/types";
 import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, matchesPatient, toMin } from "@/lib/agenda";
 import { DAY_END_H, DAY_START_H, cardBox, gridMinWidth, gridTemplate, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
 import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
+import { AgendaAllDay } from "@/components/agenda-all-day";
+import { birthdaysOnDay, holidaysOn, untimedOf, type Holiday } from "@/lib/agenda-day-markers";
 import { AgendaToolbar } from "@/components/agenda-toolbar";
 import { AgendaQuickActions } from "@/components/agenda-quick-actions";
 import { TreatmentForm } from "@/components/treatment-form";
@@ -28,6 +30,8 @@ import { useHotkeys } from "@/lib/hotkeys";
 import { useAppointmentActions } from "@/components/appointment-actions";
 
 const START = DAY_START_H, END = DAY_END_H;
+/** Feriados virão do cadastro (WP-09). Enquanto não houver fonte, nenhum aparece. */
+const HOLIDAYS: Holiday[] = [];
 const KIND = { consultation: "Consulta", return: "Retorno", personal: "Pessoal" };
 const HATCH = "repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px)";
 const initials = (n: string) => { const p = n.trim().split(/\s+/); return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
@@ -291,7 +295,7 @@ export default function Page() {
                 <div className="sticky top-0 z-50 grid border-b border-border bg-surface-200" style={{ gridTemplateColumns: gridCols }}>
                   <div className="sticky left-0 z-40 bg-surface-200" />
                   {columns.map(({ id, date: d, col }) => {
-                    const untimed = colAppts(d, col).filter((a) => !a.time);
+                    const dayAppts = colAppts(d, col);
                     return (
                       <div key={id} className="border-l border-border">
                         <div className="px-2 py-1.5 text-center">
@@ -306,11 +310,7 @@ export default function Page() {
                                 style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? "?" : initials(col.name)}</span>
                               <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
                             </div>}
-                          {untimed.map((a) => (
-                            <button key={a.id} type="button" onClick={() => setForm({ editing: a })} className="mt-1 block min-h-6 w-full truncate rounded-sm bg-surface-300 px-1 text-[11px]" title={`${name(a)} · horário a definir`}>
-                              ⏱ {name(a)}
-                            </button>
-                          ))}
+                          <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOn(d, HOLIDAYS) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} nameOf={name} onOpen={(a) => setForm({ editing: a })} />
                         </div>
                       </div>
                     );
