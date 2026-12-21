@@ -3,7 +3,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Banknote, CalendarDays, Clock, Plus, Stethoscope, Timer, Trash2, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
 import type { Appointment, AppointmentKind, AppointmentProcedure, AppointmentStatus } from "@/lib/types";
-import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, nextFreeSlot, procedureTotals, repeatDates } from "@/lib/agenda";
+import { MAX_LABEL, MAX_PROCEDURES, MAX_REPEAT, STATUS_HINT, STATUS_LABEL, STATUS_ORDER, findConflict, outsideWorkingHours, nextFreeSlot, procedureTotals, repeatDates } from "@/lib/agenda";
 import { allProcedures, api, useDb } from "@/lib/store";
 import { dateBR, money, parseMoney, todayISO, plural } from "@/lib/format";
 import { Modal, Button, Field, Input, Segmented, Select, Textarea, ErrorNote, cx } from "./ui";
@@ -78,16 +78,22 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
 
   const conflicts = useMemo(() => {
     if (!db || !a.time || a.status === "cancelled") return [];
-    return dates.flatMap((date) => { const c = findConflict(db, { id: editing?.id, date, time: a.time, durationMinutes: duration, status: a.status ?? "to_confirm", professionalId: a.professionalId }); return c ? [{ date, text: c.text }] : []; });
+    return dates.flatMap((date) => {
+      const c = findConflict(db, { id: editing?.id, date, time: a.time, durationMinutes: duration, status: a.status ?? "to_confirm", professionalId: a.professionalId, roomId: a.roomId });
+      if (c) return [{ date, text: c.text }];
+      // Fora do expediente do profissional também pede encaixe consciente (mesma regra que o salvar aplica).
+      const off = outsideWorkingHours(db.professionals.find((p) => p.id === a.professionalId), { date, time: a.time, durationMinutes: duration, status: a.status ?? "to_confirm" });
+      return off ? [{ date, text: off }] : [];
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, a.time, a.status, a.professionalId, a.date, duration, repeat, weekly, every, times, editing?.id]);
+  }, [db, a.time, a.status, a.professionalId, a.roomId, a.date, duration, repeat, weekly, every, times, editing?.id]);
 
   // Próximo horário livre para o mesmo profissional (sugestão quando falta horário ou há conflito).
   const suggestion = useMemo(() => {
     if (!db || !a.date) return null;
-    return nextFreeSlot(db, { date: a.date, durationMinutes: duration, professionalId: a.professionalId, id: editing?.id, after: a.time });
+    return nextFreeSlot(db, { date: a.date, durationMinutes: duration, professionalId: a.professionalId, roomId: a.roomId, id: editing?.id, after: a.time });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, a.date, a.time, a.professionalId, duration, editing?.id, a.kind]);
+  }, [db, a.date, a.time, a.professionalId, a.roomId, duration, editing?.id, a.kind]);
 
   if (!db) return null;
   const set = (p: Partial<Appointment>) => setA((x) => ({ ...x, ...p }));
@@ -111,7 +117,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
     if (rows.some((r) => r.name.trim() && !(Number(r.minutes) >= 1))) return fail("dados", "Informe a duração de cada procedimento (em minutos).");
     if (repeat && !editing && (!(Number(times) >= 2) || Number(times) > MAX_REPEAT)) return fail("mais", `Repita de 2 a ${MAX_REPEAT} vezes.`);
     if (conflicts.length && !a.forced) return setError(`${conflicts[0].text}${conflicts.length > 1 ? ` (e mais ${plural(conflicts.length - 1, "data", "datas")} da série)` : ""} Marque "Forçar encaixe" para marcar mesmo assim.`);
-    const base = { ...(a as Appointment), patientId: personal ? undefined : a.patientId, professionalId: a.professionalId || undefined,
+    const base = { ...(a as Appointment), patientId: personal ? undefined : a.patientId, professionalId: a.professionalId || undefined, roomId: a.roomId || undefined,
       procedures: procs.length ? procs : undefined, durationMinutes: duration, label: a.label?.trim() || undefined, forced: a.forced || undefined };
     let saved = 0;
     try {
@@ -155,6 +161,16 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
                     <option value="">Sem profissional</option>
                     {professionals.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (inativo)"}</option>)}
                   </Select></Ico>
+                )}
+              </Field>
+            )}
+            {db.rooms.length > 0 && (
+              <Field label="Sala">
+                {(id) => (
+                  <Select id={id} value={a.roomId ?? ""} onChange={(e) => set({ roomId: e.target.value || undefined })}>
+                    <option value="">Sem sala definida</option>
+                    {db.rooms.filter((r) => r.active || r.id === a.roomId).map((r) => <option key={r.id} value={r.id}>{r.name}{r.active ? "" : " (inativa)"}</option>)}
+                  </Select>
                 )}
               </Field>
             )}

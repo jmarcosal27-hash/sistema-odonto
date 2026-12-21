@@ -25,6 +25,7 @@ import { AppointmentCheckout } from "@/components/appointment-checkout";
 import { StatusCheck, proColor } from "@/components/agenda-status";
 import { AgendaAppointmentCard } from "@/components/agenda-appointment-card";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
+import { RoomsDialog } from "@/components/rooms-dialog";
 import { BlockDetail, BlockDialog } from "@/components/block-dialog";
 import { useAction, useToast } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
@@ -55,6 +56,7 @@ export default function Page() {
   const [colorBy, setColorBy] = useState<"pro" | "status">(DEFAULT_PREFS.colorBy);
   const [hideWeekend, setHideWeekend] = useState(DEFAULT_PREFS.hideWeekend);
   const [showSettings, setShowSettings] = useState(false);
+  const [managingRooms, setManagingRooms] = useState(false);
   const [treat, setTreat] = useState(false);
   const [sale, setSale] = useState(false);
   const prefsLoaded = useRef(false);
@@ -232,6 +234,7 @@ export default function Page() {
             <span aria-hidden className="size-3 rounded-full border border-dashed border-ink-muted" />Sem profissional</label></li>
         </ul>
         {!hasPros && <p className="mt-1 text-xs text-ink-muted">{isOwner ? "Cadastre os dentistas em Gerenciar para ver uma coluna por profissional." : "O dono da clínica cadastra os profissionais."}</p>}
+        {isOwner && <button type="button" onClick={() => setManagingRooms(true)} className="mt-1 inline-flex h-10 items-center rounded-md px-1 text-xs font-semibold text-brand hover:bg-brand-soft">Salas e cadeiras{db.rooms.length ? ` (${db.rooms.length})` : ""}</button>}
       </div>
       <div className="space-y-1.5 text-xs">
         <p className="text-sm font-semibold">Legenda</p>
@@ -380,6 +383,7 @@ export default function Page() {
       {blockForm && <BlockDialog db={db} preset={blockForm} onClose={() => setBlockForm(null)} />}
       {blockView && <BlockDetail block={blockView} professionalName={proOf(blockView.professionalId)?.name} onClose={() => setBlockView(null)} />}
       {managing && <ProfessionalsDialog professionals={db.professionals as Professional[]} onClose={() => setManaging(false)} />}
+      {managingRooms && <RoomsDialog rooms={db.rooms} onClose={() => setManagingRooms(false)} />}
     </div>
   );
 }

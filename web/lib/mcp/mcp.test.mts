@@ -39,6 +39,7 @@ const appts = [appt("a1", A, "2026-12-21", "to_confirm"), appt("a2", A, "2026-12
 let seq = 0;
 const nid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 const PRO_A = "aaaa0000-0000-4000-8000-0000000000a1", PRO_B = "bbbb0000-0000-4000-8000-0000000000b1";
+const ROOM_A1 = "aaaa0000-0000-4000-8000-0000000000c1", ROOM_A2 = "aaaa0000-0000-4000-8000-0000000000c2", ROOM_A3 = "aaaa0000-0000-4000-8000-0000000000c3", ROOM_B = "bbbb0000-0000-4000-8000-0000000000c1";
 const OWNER_A = "aaaa0000-0000-4000-8000-0000000000a2", MEM_A = "aaaa0000-0000-4000-8000-0000000000a3";
 const T: Record<string, Row[]> = {
   patients: [
@@ -46,6 +47,7 @@ const T: Record<string, Row[]> = {
     { id: P2, clinic_id: B, full_name: "Maria Outra Clinica", cpf: null, phone: null, recall_enabled: true, archived_at: null, created_at: "2026-01-01T00:00:00Z" },
   ],
   professionals: [{ id: PRO_A, clinic_id: A, name: "Dra. Jaciara", color: "#2563eb", active: true }, { id: PRO_B, clinic_id: B, name: "Dr. Beto", color: "#16a34a", active: true }],
+  rooms: [{ id: ROOM_A1, clinic_id: A, name: "Sala 1", active: true }, { id: ROOM_A2, clinic_id: A, name: "Sala 2", active: true }, { id: ROOM_A3, clinic_id: A, name: "Sala antiga", active: false }, { id: ROOM_B, clinic_id: B, name: "Sala de B", active: true }],
   clinic_members: [
     { id: OWNER_A, clinic_id: A, user_id: "uuid-owner", role: "owner", status: "active", professional_name: "Dra. Jaciara", cro: "123", invited_email: null, created_at: "2026-01-01T00:00:00Z" },
     { id: MEM_A, clinic_id: A, user_id: null, role: "dentist", status: "invited", professional_name: null, cro: null, invited_email: "dentista@exemplo.com", created_at: "2026-01-02T00:00:00Z" },
@@ -423,6 +425,19 @@ assert.ok(!toolNames.some((n: string) => /token|stripe|assinatura|cobranca|senha
 for (const forbidden of ["mcp_tokens", "mcp_audit_log", "access_grants", "stripe_events", "clinics"]) assert.ok(!(TABLES as readonly string[]).includes(forbidden), forbidden);
 assert.equal(data(await call(tW.token, tool("salvar_profissional", { nome: "Dr. Novo", cor: "#112233" }))).profissional.nome, "Dr. Novo");
 r = await call(tW.token, tool("salvar_profissional", { nome: "DRA. jaciara" })); assert.ok(isErr(r), "nome repetido");
+// WP-07: salas. Mesma sala no mesmo horário conflita (com outro profissional também); outra clínica e sala inativa são recusadas.
+assert.deepEqual(data(await call(tW.token, tool("listar_salas", {}))).salas.map((x: any) => x.nome).sort(), ["Sala 1", "Sala 2", "Sala antiga"], "só as salas da própria clínica");
+const roomPro2 = data(await call(tW.token, tool("salvar_profissional", { nome: "Dr. Sala" }))).profissional;
+d = data(await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "10:00", profissional_id: PRO_A, sala_id: ROOM_A1 })));
+assert.ok(d.consulta.id, "marcou na sala 1");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "10:00", profissional_id: roomPro2.id, sala_id: ROOM_A1 }));
+assert.ok(isErr(r) && /sala já está ocupada/.test(res(r).content[0].text), "outro profissional, mesma sala: conflito");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "10:00", profissional_id: roomPro2.id, sala_id: ROOM_A2 })); assert.ok(!isErr(r), "outra sala, outro profissional: permitido");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "11:00", profissional_id: PRO_A, sala_id: ROOM_B }));
+assert.ok(isErr(r) && /Sala não encontrad/.test(res(r).content[0].text), "sala de outra clínica");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "11:00", profissional_id: PRO_A, sala_id: ROOM_A3 }));
+assert.ok(isErr(r) && /inativa/.test(res(r).content[0].text), "sala inativa não recebe reserva nova");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-30", hora: "10:00", profissional_id: roomPro2.id, sala_id: ROOM_A1, forcar_encaixe: true })); assert.ok(!isErr(r), "encaixe consciente");
 // WP-06: expediente validado, gravado e respeitado pelo agendamento (mesma regra da tela).
 r = await call(tW.token, tool("salvar_profissional", { nome: "Dra. Expediente", expediente: { "1": [{ start: "12:00", end: "08:00" }] } }));
 assert.ok(isErr(r) && /depois do início/.test(res(r).content[0].text), "expediente invertido é recusado");

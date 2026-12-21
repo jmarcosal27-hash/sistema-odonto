@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import type {
-  AnamnesisAnswer, AnamnesisQuestion, Certificate, ClinicalNote, CustomDocument, OdontogramTeeth, Medication, Prescription, PrescriptionItem, PrescriptionTemplate,
+  AnamnesisAnswer, AnamnesisQuestion, Certificate, ClinicalNote, CustomDocument, OdontogramTeeth, Medication, Prescription, PrescriptionItem, PrescriptionTemplate, Room,
   Appointment, Db, Expense, Installment, Patient, PatientEvent, PaymentMethod, PlanItem,
   Procedure, Profile, RecallStatus, CashMethod, CashMovement, CommissionPayoutItem, CommissionRule, Treatment, TreatmentPlan, MessageTemplate, WaitlistEntry, Opportunity, ProsthesisJob, Professional,
 } from "./types";
@@ -17,6 +17,7 @@ import { BASE_PROCEDURES, DEFAULT_ACTIVE_SPECIALTIES, hasUnanswered } from "./ca
 import { addDays, dateBR, todayISO, uid } from "./format";
 import { MAX_BLOCK_DAYS, prepareAppointment, toMin } from "./agenda";
 import { normalizeWorkingHours, type WorkingHours } from "./availability";
+import { checkRoomName } from "./rooms";
 import { checkHofItem } from "./hof";
 import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
 import { checkMovement, checkRule, sameRuleKey } from "./cash";
@@ -29,7 +30,7 @@ import { adjustablePriceIds, checkTreatmentInput, loadRemote, makeRemoteApi, typ
 export { budgetItemsFor, loggedForAppointment } from "./remote";
 
 const KEY = "consultorio-db-v1";
-const VERSION = 13;
+const VERSION = 14;
 const listeners = new Set<() => void>();
 let cache: Db | null = null;
 
@@ -45,7 +46,7 @@ export function emptyDb(): Db {
     clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
-    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], timeBlocks: [],
+    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], timeBlocks: [],
     cashMovements: [], cashReceipts: [], cashDays: [], commissionRules: [], commissionPayouts: [],
     insurers: [], insurerPrices: [], billingBatches: [], billingItems: [],
     templates: [
@@ -82,6 +83,8 @@ function migrate(db: Db): Db {
   db.laboratories ??= []; db.prosthesisJobs ??= []; db.prosthesisEvents ??= [];
   // v10: agenda por profissional e bloqueios. Começa vazia; agendamentos antigos seguem sem profissional (coluna "Sem profissional") e sem perda.
   db.professionals ??= []; db.timeBlocks ??= [];
+  // v14: salas/cadeiras. Começa vazio; agendamentos antigos seguem sem sala.
+  db.rooms ??= [];
   // v11: caixa e comissões. Começam vazios; o caixa lê parcelas pagas, atendimentos recebidos e despesas que já existem.
   db.cashMovements ??= []; db.cashReceipts ??= []; db.cashDays ??= []; db.commissionRules ??= []; db.commissionPayouts ??= [];
   // v12: convênios e faturamento. Começam vazios; pacientes antigos seguem como particulares (sem insurerId).
@@ -462,6 +465,27 @@ const localApi = {
         if (!a) return;
         a.status = status;
         if (status === "done") touchVisit(db, a.patientId, a.date);
+      });
+    },
+  },
+
+  rooms: {
+    async save(r: { id?: string; name: string; active: boolean }) {
+      commit((db) => {
+        guard(db);
+        const existing = r.id ? db.rooms.find((x) => x.id === r.id) : undefined;
+        if (r.id && !existing) throw new Error("Sala não encontrada.");
+        const name = checkRoomName(r.name, db.rooms, r.id);
+        if (existing) Object.assign(existing, { name, active: r.active });
+        else db.rooms.push({ id: uid(), name, active: r.active } satisfies Room);
+      });
+    },
+    /** Os agendamentos da sala ficam, só sem sala. Para guardar o histórico, prefira inativar. */
+    async remove(id: string) {
+      commit((db) => {
+        guard(db);
+        db.rooms = db.rooms.filter((x) => x.id !== id);
+        db.appointments.forEach((a) => { if (a.roomId === id) a.roomId = undefined; });
       });
     },
   },
@@ -1275,6 +1299,7 @@ export const api: typeof localApi = remoteApi ? {
   treatments: remoteApi.treatments,
   appointments: remoteApi.appointments,
   professionals: remoteApi.professionals,
+  rooms: remoteApi.rooms,
   timeBlocks: remoteApi.timeBlocks,
   waitlist: remoteApi.waitlist,
   recall: remoteApi.recall,

@@ -2,7 +2,8 @@
 // e pelas duas camadas de dados (store local e remote), para as regras serem uma só.
 // Só importa tipos e ./availability.ts (também puro): os testes rodam este arquivo direto no Node.
 
-import type { Appointment, AppointmentProcedure, AppointmentStatus, Db, Professional } from "./types";
+import type { Appointment, AppointmentProcedure, AppointmentStatus, Db, Professional, Room } from "./types";
+import { roomIssue } from "./rooms.ts";
 import { describeDay, dayWindows, fitsWorkingHours, LEGACY_END_MIN, LEGACY_START_MIN } from "./availability.ts";
 
 export const STATUS_ORDER: AppointmentStatus[] = ["to_confirm", "confirmed", "waiting", "in_service", "done", "no_show", "cancelled"];
@@ -73,7 +74,7 @@ export function checkProcedures(list: AppointmentProcedure[] | undefined): Appoi
 
 export type Conflict = { kind: "appointment" | "block"; time: string; text: string };
 
-type Candidate = Pick<Appointment, "date" | "time" | "durationMinutes" | "status" | "professionalId"> & { id?: string };
+type Candidate = Pick<Appointment, "date" | "time" | "durationMinutes" | "status" | "professionalId"> & { id?: string; roomId?: string };
 
 /**
  * Compromisso ou bloqueio que bate com o horário. A comparação é por profissional:
@@ -83,9 +84,12 @@ type Candidate = Pick<Appointment, "date" | "time" | "durationMinutes" | "status
 export function findConflict(db: Pick<Db, "appointments" | "timeBlocks">, a: Candidate): Conflict | null {
   if (!a.time || a.status === "cancelled") return null;
   const start = toMin(a.time), end = start + a.durationMinutes;
-  const clash = db.appointments.find((x) => x.id !== a.id && x.date === a.date && x.time && x.status !== "cancelled"
-    && (x.professionalId ?? "") === (a.professionalId ?? "") && toMin(x.time) < end && start < toMin(x.time) + x.durationMinutes);
+  // Dois recursos podem bater: o profissional (mesmo dentista, ou os dois sem profissional) e a sala (só se as duas reservas têm sala).
+  const overlaps = db.appointments.filter((x) => x.id !== a.id && x.date === a.date && x.time && x.status !== "cancelled" && toMin(x.time) < end && start < toMin(x.time) + x.durationMinutes);
+  const clash = overlaps.find((x) => (x.professionalId ?? "") === (a.professionalId ?? ""));
   if (clash) return { kind: "appointment", time: clash.time!, text: `Esse horário bate com outro compromisso às ${clash.time}.` };
+  const roomClash = a.roomId ? overlaps.find((x) => x.roomId === a.roomId) : undefined;
+  if (roomClash) return { kind: "appointment", time: roomClash.time!, text: `A sala já está ocupada às ${roomClash.time}.` };
   const block = db.timeBlocks.find((b) => b.date === a.date && (!b.professionalId || b.professionalId === a.professionalId)
     && toMin(b.startTime) < end && start < toMin(b.endTime));
   if (block) return { kind: "block", time: block.startTime, text: `Esse horário está bloqueado (${block.reason}, ${block.startTime} às ${block.endTime}).` };
@@ -106,12 +110,13 @@ export function outsideWorkingHours(pro: Pick<Professional, "name" | "workingHou
  * Valida e limpa um agendamento antes de gravar. Compartilhado pelas duas camadas de dados.
  * Encaixe (`forced`) ignora conflito de horário, mas nunca profissional inexistente.
  */
-export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: string }>(db: Pick<Db, "appointments" | "timeBlocks" | "professionals">, a: T): T {
+export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: string }>(db: Pick<Db, "appointments" | "timeBlocks" | "professionals"> & { rooms?: Room[] }, a: T): T {
   const pro = a.professionalId ? db.professionals.find((p) => p.id === a.professionalId) : undefined;
   if (a.professionalId && !pro) throw new Error("Profissional não encontrado.");
   // Profissional inativo não recebe agenda nova. Quem já está marcado com ele continua editável (histórico), desde que não troque para outro inativo.
   const before = a.id ? db.appointments.find((x) => x.id === a.id) : undefined;
   if (pro && !pro.active && before?.professionalId !== pro.id && a.status !== "cancelled") throw new Error(`${pro.name} está inativo e não recebe novos agendamentos.`);
+  if (a.status !== "cancelled") { const bad = roomIssue(db.rooms, a.roomId, before?.roomId); if (bad) throw new Error(bad); }
   const procedures = checkProcedures(a.procedures);
   const label = a.label?.trim().slice(0, MAX_LABEL) || undefined;
   const out = { ...a, procedures, label, forced: a.forced || undefined } as T;
@@ -210,7 +215,7 @@ export const DAY_END_MIN = LEGACY_END_MIN;
  * Com `professionals` e um profissional de expediente configurado, só sugere dentro do expediente (nunca no almoço);
  * sem configuração vale a janela antiga 07:00–22:00.
  */
-export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks"> & { professionals?: Professional[] }, q: { date: string; durationMinutes: number; professionalId?: string; id?: string; after?: string; step?: number }): string | null {
+export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks"> & { professionals?: Professional[] }, q: { date: string; durationMinutes: number; professionalId?: string; roomId?: string; id?: string; after?: string; step?: number }): string | null {
   const step = q.step ?? 15;
   const dur = Math.max(5, q.durationMinutes);
   const pro = q.professionalId ? db.professionals?.find((p) => p.id === q.professionalId) : undefined;
@@ -219,7 +224,7 @@ export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks"> & { pro
   for (const w of windows) {
     for (let start = Math.max(Math.ceil(w.start / step) * step, from); start + dur <= w.end; start += step) {
       const time = fmtMin(start);
-      if (!findConflict(db, { id: q.id, date: q.date, time, durationMinutes: dur, status: "to_confirm", professionalId: q.professionalId })) return time;
+      if (!findConflict(db, { id: q.id, date: q.date, time, durationMinutes: dur, status: "to_confirm", professionalId: q.professionalId, roomId: q.roomId })) return time;
     }
   }
   return null;

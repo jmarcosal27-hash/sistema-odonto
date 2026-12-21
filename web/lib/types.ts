@@ -191,6 +191,13 @@ export interface Professional {
   workingHours?: WorkingHours;
 }
 
+/** Sala ou cadeira: o recurso físico, separado de quem atende. Inativar preserva o histórico. */
+export interface Room {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
 /** Procedimento previsto no agendamento. Duração e valor entram na soma do agendamento. */
 export interface AppointmentProcedure { name: string; priceCents: number; durationMinutes: number; procedureId?: string }
 
@@ -221,6 +228,8 @@ export interface Appointment {
   label?: string;
   /** Encaixe: foi marcado por cima de outro compromisso ou bloqueio de propósito. */
   forced?: boolean;
+  /** Sala/cadeira. Opcional (registros antigos e clínicas sem salas ficam sem). */
+  roomId?: string;
 }
 
 export interface MessageTemplate { kind: "confirmation" | "recall"; body: string }
@@ -549,6 +558,7 @@ export interface Db {
   prosthesisJobs: ProsthesisJob[];
   prosthesisEvents: ProsthesisEvent[];
   professionals: Professional[];
+  rooms: Room[];
   timeBlocks: TimeBlock[];
   insurers: Insurer[];
   insurerPrices: InsurerPrice[];

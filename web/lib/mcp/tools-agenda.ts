@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Appointment, AppointmentProcedure, AppointmentStatus, Professional, TimeBlock } from "../types.ts";
+import type { Appointment, AppointmentProcedure, AppointmentStatus, Professional, TimeBlock, Room } from "../types.ts";
 import { validateWorkingHours, type WorkingHours } from "../availability.ts";
 import { blockDates, canDeleteAppointment, MAX_BLOCK_DAYS, prepareAppointment, STATUS_LABEL, toMin } from "../agenda.ts";
 import type { Row } from "./store.ts";
@@ -18,17 +18,19 @@ const mapProcs = (v: unknown): AppointmentProcedure[] | undefined =>
 const toAppt = (r: Row): Appointment => ({
   id: String(r.id), patientId: str(r.patient_id) ?? undefined, title: str(r.title) ?? undefined, kind: r.kind as Appointment["kind"], date: String(r.date),
   time: r.time ? String(r.time).slice(0, 5) : undefined, durationMinutes: Number(r.duration_minutes), status: r.status as AppointmentStatus, notes: str(r.notes) ?? undefined,
-  professionalId: str(r.professional_id) ?? undefined, procedures: mapProcs(r.procedures), label: str(r.label) ?? undefined, forced: r.forced ? true : undefined,
+  professionalId: str(r.professional_id) ?? undefined, procedures: mapProcs(r.procedures), label: str(r.label) ?? undefined, forced: r.forced ? true : undefined, roomId: str(r.room_id) ?? undefined,
 });
+const toRoom = (r: Row): Room => ({ id: String(r.id), name: String(r.name), active: !!r.active });
 const toBlock = (r: Row): TimeBlock => ({ id: String(r.id), professionalId: str(r.professional_id) ?? undefined, date: String(r.date), startTime: String(r.start_time).slice(0, 5), endTime: String(r.end_time).slice(0, 5), reason: String(r.reason) });
 const toPro = (r: Row): Professional => ({ id: String(r.id), name: String(r.name), color: String(r.color), active: !!r.active, ...(r.working_hours && !validateWorkingHours(r.working_hours) ? { workingHours: r.working_hours as WorkingHours } : {}) });
 
 /** Dados que as regras de conflito precisam: compromissos e bloqueios do dia e a lista de profissionais da clínica. */
 async function agendaDb(ctx: ToolCtx, dates: string[]) {
-  const [appointments, blocks, pros] = await Promise.all([
+  const [appointments, blocks, pros, rooms] = await Promise.all([
     ctx.db.rows("appointments", { in: { date: dates }, limit: 2000 }), ctx.db.rows("time_blocks", { in: { date: dates }, limit: 2000 }), ctx.db.rows("professionals", { limit: 500 }),
+    ctx.db.rows("rooms", { limit: 200 }),
   ]);
-  return { appointments: appointments.map(toAppt), timeBlocks: blocks.map(toBlock), professionals: pros.map(toPro) };
+  return { appointments: appointments.map(toAppt), timeBlocks: blocks.map(toBlock), professionals: pros.map(toPro), rooms: rooms.map(toRoom) };
 }
 
 /** Profissional por id ou por nome (nome exato sem acento/caixa, ou único que contenha o texto). */
@@ -56,6 +58,13 @@ const procIn = z.object({ nome: txt(120), valor: z.number().min(0).max(1_000_000
 const rowProcs = (list?: z.infer<typeof procIn>[]) => (list ?? []).map((p) => ({ name: p.nome, price_cents: cents(p.valor), duration_minutes: p.duracao_min, ...(p.procedimento_id ? { procedure_id: p.procedimento_id } : {}) }));
 
 export const AGENDA_TOOLS: Tool[] = [
+  tool({
+    name: "listar_salas",
+    description: "Lista as salas/cadeiras cadastradas na agenda, com id e se estão ativas. Use para obter o sala_id antes de marcar uma consulta numa sala específica. Duas consultas no mesmo horário não podem usar a mesma sala.",
+    scope: ["agenda:read", "agenda:write"], input: z.object({}).strict(),
+    async run(_a, ctx) { return { salas: (await ctx.db.rows("rooms", { order: [["name", true]], limit: 200 })).map((r) => ({ id: r.id, nome: r.name, ativa: r.active })) }; },
+  }),
+
   tool({
     name: "listar_profissionais",
     description: "Lista os profissionais (dentistas ou cadeiras) cadastrados na agenda, com id, cor e se estão ativos. Use para obter o profissional_id antes de marcar ou bloquear horários.",
@@ -92,7 +101,7 @@ export const AGENDA_TOOLS: Tool[] = [
     input: z.object({
       paciente_id: uuid.optional(), tipo: z.enum(["consultation", "return", "personal"]).default("consultation"), titulo: txt(120).optional(),
       data: isoDate, hora: hhmm, duracao_min: z.number().int().min(5).max(600).default(30),
-      profissional_id: uuid.optional(), profissional: txt(80).optional(), procedimentos: z.array(procIn).max(20).optional(),
+      profissional_id: uuid.optional(), profissional: txt(80).optional(), sala_id: uuid.optional(), procedimentos: z.array(procIn).max(20).optional(),
       observacoes: txt(1000).optional(), etiqueta: txt(30).optional(), forcar_encaixe: z.boolean().default(false),
     }).strict(),
     async run(a, ctx) {
@@ -100,13 +109,14 @@ export const AGENDA_TOOLS: Tool[] = [
       if (a.tipo === "personal" && !a.titulo) throw new ToolError("Compromisso pessoal precisa de um título.");
       if (a.paciente_id) await needPatient(ctx, a.paciente_id);
       const professionalId = await resolvePro(ctx, a.profissional_id, a.profissional);
+      if (a.sala_id) await need(ctx, "rooms", a.sala_id, "Sala");
       // Idempotência: o mesmo agendamento não é criado duas vezes (tentativa repetida da LLM).
       const same = await ctx.db.rows("appointments", { eq: { date: a.data, ...(a.paciente_id ? { patient_id: a.paciente_id } : {}), kind: a.tipo }, neq: { status: "cancelled" }, limit: 50 });
       const dup = same.find((r) => String(r.time ?? "").slice(0, 5) === a.hora && (str(r.professional_id) ?? "") === (professionalId ?? "") && (a.paciente_id || r.title === a.titulo));
       if (dup) { touch(ctx, dup.id); return { ja_existia: true, consulta: await summary(ctx, dup) }; }
       const cand: Omit<Appointment, "id"> = {
         patientId: a.paciente_id, title: a.titulo, kind: a.tipo, date: a.data, time: a.hora, durationMinutes: a.duracao_min, status: "to_confirm", notes: a.observacoes,
-        professionalId, procedures: a.procedimentos?.map((p) => ({ name: p.nome, priceCents: cents(p.valor), durationMinutes: p.duracao_min, procedureId: p.procedimento_id })),
+        professionalId, roomId: a.sala_id, procedures: a.procedimentos?.map((p) => ({ name: p.nome, priceCents: cents(p.valor), durationMinutes: p.duracao_min, procedureId: p.procedimento_id })),
         label: a.etiqueta, forced: a.forcar_encaixe || undefined,
       };
       let ready: Omit<Appointment, "id">;
@@ -114,6 +124,7 @@ export const AGENDA_TOOLS: Tool[] = [
       const [row] = await ctx.db.insert("appointments", {
         patient_id: ready.patientId ?? null, title: ready.title ?? null, kind: ready.kind, date: ready.date, time: ready.time ?? null, duration_minutes: ready.durationMinutes,
         status: "to_confirm", notes: ready.notes ?? null, professional_id: ready.professionalId ?? null, label: ready.label ?? null, forced: !!ready.forced, procedures: rowProcs(a.procedimentos),
+        ...(ready.roomId ? { room_id: ready.roomId } : {}),
       });
       touch(ctx, row.id, a.paciente_id);
       if (a.paciente_id) {
@@ -127,16 +138,17 @@ export const AGENDA_TOOLS: Tool[] = [
   tool({
     name: "remarcar_consulta", write: true, scope: "agenda:write",
     description: "Muda a data, a hora, a duração ou o profissional de uma consulta existente, checando conflitos e bloqueios. Descubra o id com listar_agenda." + D_DATA + " Consultas encerradas ou canceladas não são remarcadas por aqui. Se houver conflito, avise o dono e ofereça outro horário." + D_RESPOSTA,
-    input: z.object({ id: uuid, data: isoDate.optional(), hora: hhmm.optional(), duracao_min: z.number().int().min(5).max(600).optional(), profissional_id: uuid.optional(), forcar_encaixe: z.boolean().default(false) }).strict(),
+    input: z.object({ id: uuid, data: isoDate.optional(), hora: hhmm.optional(), duracao_min: z.number().int().min(5).max(600).optional(), profissional_id: uuid.optional(), sala_id: uuid.optional(), forcar_encaixe: z.boolean().default(false) }).strict(),
     async run(a, ctx) {
       const cur = await need(ctx, "appointments", a.id, "Consulta");
       if (cur.status === "done" || cur.status === "cancelled" || cur.status === "no_show") throw new ToolError("Esta consulta já foi encerrada ou cancelada. Marque uma nova consulta.");
-      if (a.data === undefined && a.hora === undefined && a.duracao_min === undefined && a.profissional_id === undefined) throw new ToolError("Informe o que mudar: data, hora, duracao_min ou profissional_id.");
+      if (a.data === undefined && a.hora === undefined && a.duracao_min === undefined && a.profissional_id === undefined && a.sala_id === undefined) throw new ToolError("Informe o que mudar: data, hora, duracao_min, profissional_id ou sala_id.");
+      if (a.sala_id) await need(ctx, "rooms", a.sala_id, "Sala");
       if (a.profissional_id) await need(ctx, "professionals", a.profissional_id, "Profissional");
-      const next = toAppt({ ...cur, date: a.data ?? cur.date, time: a.hora ?? cur.time, duration_minutes: a.duracao_min ?? cur.duration_minutes, professional_id: a.profissional_id ?? cur.professional_id, forced: a.forcar_encaixe || cur.forced });
+      const next = toAppt({ ...cur, date: a.data ?? cur.date, time: a.hora ?? cur.time, duration_minutes: a.duracao_min ?? cur.duration_minutes, professional_id: a.profissional_id ?? cur.professional_id, room_id: a.sala_id ?? cur.room_id, forced: a.forcar_encaixe || cur.forced });
       let ready: Appointment;
       try { ready = prepareAppointment(await agendaDb(ctx, [next.date]), next); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Agendamento inválido."); }
-      const [row] = await ctx.db.update("appointments", { eq: { id: a.id } }, { date: ready.date, time: ready.time ?? null, duration_minutes: ready.durationMinutes, professional_id: ready.professionalId ?? null, forced: !!ready.forced });
+      const [row] = await ctx.db.update("appointments", { eq: { id: a.id } }, { date: ready.date, time: ready.time ?? null, duration_minutes: ready.durationMinutes, professional_id: ready.professionalId ?? null, forced: !!ready.forced, ...(a.sala_id ? { room_id: a.sala_id } : {}) });
       touch(ctx, a.id);
       return { consulta: await summary(ctx, row) };
     },

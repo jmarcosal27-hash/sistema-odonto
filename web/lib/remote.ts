@@ -15,7 +15,7 @@ import type {
   Appointment, Budget, Db, Expense, Installment, MessageTemplate, Patient, PatientEvent, PaymentMethod,
   PlanItem, Procedure, Profile, RecallState, RecallStatus, Treatment, TreatmentPlan, WaitlistEntry,
   CashMethod, CashMovement, CashReceiptMeta, CashDay, CommissionRule, CommissionPayout, CommissionPayoutItem,
-  Opportunity, OpportunityEvent, SalesStage, Laboratory, ProsthesisEvent, ProsthesisJob, Professional, TimeBlock, AppointmentProcedure,
+  Opportunity, OpportunityEvent, SalesStage, Laboratory, ProsthesisEvent, ProsthesisJob, Professional, Room, TimeBlock, AppointmentProcedure,
 } from "./types";
 import { MAX_COMMENT } from "./types";
 import { supabaseBrowser } from "./supabase/client";
@@ -31,6 +31,7 @@ import { normName } from "./convenios-presets";
 import type { BillingBatch, BillingItem, Insurer, InsurerPrice, OdontogramTeeth } from "./types";
 import { MAX_BLOCK_DAYS, canDeleteAppointment, prepareAppointment, toMin } from "./agenda";
 import { normalizeWorkingHours, validateWorkingHours, type WorkingHours } from "./availability";
+import { checkRoomName } from "./rooms";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -162,7 +163,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -191,6 +192,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
         if (isMissingTable(e)) { odoMissing = true; return [] as Row[]; }
         throw e;
       }),
+      // Salas (migration 20261222000002); se ainda não aplicada, a lista vem vazia.
+      optional("rooms", [["name", true], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -261,7 +264,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       id: r.id as string, patientId: s(r.patient_id), title: s(r.title), kind: r.kind as Appointment["kind"], date: r.date as string,
       time: r.time ? String(r.time).slice(0, 5) : undefined, durationMinutes: r.duration_minutes as number,
       status: r.status as Appointment["status"], notes: s(r.notes),
-      professionalId: s(r.professional_id), procedures: mapProcedures(r.procedures), label: s(r.label), forced: r.forced ? true : undefined,
+      professionalId: s(r.professional_id), procedures: mapProcedures(r.procedures), label: s(r.label), forced: r.forced ? true : undefined, roomId: s(r.room_id),
     })),
     professionals: (pros as Row[]).map((r): Professional => ({
       id: r.id as string, name: r.name as string, color: r.color as string, active: r.active as boolean,
@@ -304,6 +307,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       procedureName: r.procedure_name as string, professionalName: s(r.professional_name), performedAt: r.performed_on as string, billedCents: r.billed_cents as number,
       paidCents: r.paid_cents as number, glossCents: r.gloss_cents as number, glossReason: s(r.gloss_reason), status: r.status as BillingItem["status"],
     })),
+    rooms: (roomR as Row[]).map((r): Room => ({ id: r.id as string, name: r.name as string, active: r.active as boolean })),
     timeBlocks: (tblocks as Row[]).map((r): TimeBlock => ({
       id: r.id as string, professionalId: s(r.professional_id), date: r.date as string,
       startTime: String(r.start_time).slice(0, 5), endTime: String(r.end_time).slice(0, 5), reason: r.reason as string,
@@ -546,6 +550,8 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         const row = { patient_id: a.patientId ?? null, title: a.title ?? null, kind: a.kind, date: a.date, time: a.time ?? null,
           duration_minutes: a.durationMinutes, status: a.status, notes: a.notes ?? null,
           professional_id: a.professionalId ?? null, label: a.label ?? null, forced: !!a.forced,
+          // room_id só vai quando há sala (ou havia): gravar nome/horário continua funcionando antes da migration das salas.
+          ...(a.roomId !== undefined || db.appointments.find((x) => x.id === a.id)?.roomId ? { room_id: a.roomId ?? null } : {}),
           procedures: (a.procedures ?? []).map((p) => ({ name: p.name, price_cents: p.priceCents, duration_minutes: p.durationMinutes, ...(p.procedureId ? { procedure_id: p.procedureId } : {}) })) };
         if (a.id) await q(sb.from("appointments").update(row).eq("id", a.id));
         else {
@@ -569,6 +575,22 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         await q(sb.from("appointments").update({ status }).eq("id", id));
         const a = db.appointments.find((x) => x.id === id);
         if (a && status === "done") await touchVisit(a.patientId, a.date);
+      }),
+    },
+
+    rooms: {
+      save: (r: { id?: string; name: string; active: boolean }) => run(async () => {
+        const { sb, session, db } = ctx();
+        const name = checkRoomName(r.name, db.rooms, r.id);
+        const row = { name, active: r.active };
+        if (r.id) {
+          const rows = await q(sb.from("rooms").update(row).eq("id", r.id).select("id"));
+          if (!rows?.length) throw new Error("Sem permissão para isso. Só o dono da clínica gerencia as salas.");
+        } else await q(sb.from("rooms").insert({ ...row, clinic_id: session.clinicId }));
+      }),
+      remove: (id: string) => run(async () => {
+        const rows = await q(ctx().sb.from("rooms").delete().eq("id", id).select("id"));
+        if (!rows?.length) throw new Error("Sem permissão para isso. Só o dono da clínica gerencia as salas.");
       }),
     },
 
