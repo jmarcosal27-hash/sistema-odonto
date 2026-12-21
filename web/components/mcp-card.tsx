@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound, PlugZap } from "lucide-react";
 import { REMOTE } from "@/lib/supabase/client";
-import { DEFAULT_SCOPES, SCOPES, SCOPE_LABELS, type Scope } from "@/lib/mcp/scopes";
+import { DEFAULT_SCOPES, READ_SCOPES, SCOPES, SCOPE_LABELS, WRITE_SCOPES, isWriteScope, type Scope } from "@/lib/mcp/scopes";
 import { Badge, Button, Card, Field, Input, Select, Toggle } from "./ui";
 import { useToast } from "./toast";
 
@@ -12,7 +12,7 @@ type AuditRow = { id: number; token_id: string | null; method: string; tool: str
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-/** Conexão do SmillicOS com uma LLM via MCP (somente leitura). Só o dono gera/revoga tokens. Plugar em Ajustes: <McpCard />. */
+/** Conexão do SmillicOS com uma LLM via MCP (leitura e, se o dono escolher, alteração). Só o dono gera/revoga tokens. Plugar em Ajustes: <McpCard />. */
 export function McpCard() {
   const toast = useToast();
   const [tokens, setTokens] = useState<TokenRow[] | null>(null);
@@ -22,6 +22,7 @@ export function McpCard() {
   const [days, setDays] = useState("90");
   const [scopes, setScopes] = useState<Scope[]>(DEFAULT_SCOPES);
   const [busy, setBusy] = useState(false);
+  const [ack, setAck] = useState(false); // "entendi os riscos": exigido para qualquer escopo de alteração
   const [fresh, setFresh] = useState<string | null>(null); // token em texto: só na memória desta tela, uma vez
   const [url, setUrl] = useState("https://SEU-DOMINIO/api/mcp");
 
@@ -72,6 +73,10 @@ export function McpCard() {
     toast("Acesso revogado."); await load();
   };
   const toggle = (s: Scope, on: boolean) => setScopes((cur) => (on ? [...new Set([...cur, s])] : cur.filter((x) => x !== s)));
+  const hasWrite = scopes.some(isWriteScope);
+  const allOn = SCOPES.every((s) => scopes.includes(s));
+  const fullAccess = () => { setScopes([...SCOPES]); setAck(false); };
+  const readOnly = () => { setScopes(DEFAULT_SCOPES); setAck(false); };
 
   const shown = fresh ?? "SEU_TOKEN";
   const cmd = `claude mcp add --transport http smillicos ${url} --header "Authorization: Bearer ${shown}"`;
@@ -82,7 +87,7 @@ export function McpCard() {
     <Card className="space-y-5">
       <div>
         <h2 className="font-semibold flex items-center gap-2"><PlugZap aria-hidden className="size-4" />Conectar a uma IA (MCP)</h2>
-        <p className="text-sm text-ink-muted">Permite que uma IA (como o Claude) <strong>consulte</strong> dados da sua clínica. Somente leitura: ela não altera nada. Os dados de pacientes saem do SmillicOS para o provedor da IA; ative só o que for necessário e revogue quando não precisar mais.</p>
+        <p className="text-sm text-ink-muted">Permite que uma IA (como o Claude) <strong>consulte</strong> e, se você liberar, <strong>altere</strong> a sua clínica por conversa (ex.: &quot;marque a Maria amanhã às 14h&quot;). Por padrão só consulta. Os dados de pacientes saem do SmillicOS para o provedor da IA; ative só o que for necessário e revogue quando não precisar mais.</p>
       </div>
 
       <div className="space-y-2">
@@ -103,11 +108,28 @@ export function McpCard() {
             </Select>
           )}</Field>
         </div>
-        <div className="space-y-1">
-          {SCOPES.map((s) => <Toggle key={s} checked={scopes.includes(s)} onChange={(v) => toggle(s, v)} label={SCOPE_LABELS[s].title} hint={SCOPE_LABELS[s].hint} />)}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={allOn ? "primary" : "secondary"} onClick={fullAccess}>Acesso total</Button>
+          <Button size="sm" variant="secondary" onClick={readOnly}>Só consulta (padrão)</Button>
         </div>
+        <p className="text-xs font-semibold text-ink-muted">Ver</p>
+        <div className="space-y-1">
+          {READ_SCOPES.map((s) => <Toggle key={s} checked={scopes.includes(s)} onChange={(v) => toggle(s, v)} label={SCOPE_LABELS[s].title} hint={SCOPE_LABELS[s].hint} />)}
+        </div>
+        <p className="text-xs font-semibold text-ink-muted">Alterar</p>
+        <div className="space-y-1">
+          {WRITE_SCOPES.map((s) => <Toggle key={s} checked={scopes.includes(s)} onChange={(v) => toggle(s, v)} label={SCOPE_LABELS[s].title} hint={SCOPE_LABELS[s].hint} />)}
+        </div>
+        {hasWrite && (
+          <div role="alert" className="space-y-2 rounded-md border border-warning bg-surface-300 p-3 text-sm">
+            <p className="font-semibold">Atenção: esta IA poderá mexer na sua clínica.</p>
+            <p>Com os itens de &quot;Alterar&quot; marcados, quem tiver este token (ou a IA em que você colar) poderá, em linguagem comum, marcar e cancelar consultas, cadastrar e arquivar pacientes, lançar pagamentos e despesas, mudar preços e ajustes e mexer na equipe, como se fosse você. A IA foi instruída a perguntar antes de apagar algo, mas ela pode errar: confira o que ela fizer.</p>
+            <p><strong>Guarde o token como uma senha:</strong> não envie por mensagem, e-mail nem cole em sites. Se suspeitar de vazamento, revogue aqui na hora. Nunca é possível mexer em cobrança, senha, outros tokens ou no seu papel de dono.</p>
+            <Toggle checked={ack} onChange={setAck} label="Entendi os riscos e quero liberar essas alterações" />
+          </div>
+        )}
         <div className="flex justify-end">
-          <Button loading={busy} disabled={!name.trim() || scopes.length === 0} onClick={generate}>Gerar token</Button>
+          <Button loading={busy} disabled={!name.trim() || scopes.length === 0 || (hasWrite && !ack)} onClick={generate}>Gerar token</Button>
         </div>
       </div>
 

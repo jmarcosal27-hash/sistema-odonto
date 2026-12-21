@@ -7,6 +7,10 @@ export type TokenRow = { id: string; clinicId: string; name: string; scopes: str
 export type AuditEntry = {
   clinicId: string; tokenId: string | null; method: string; tool?: string;
   status: "ok" | "error" | "denied" | "rate_limited"; errorCode?: number; durationMs: number; argKeys?: string[]; ip?: string;
+  /** Ferramenta de escrita (conta no limite menor de escritas). */
+  isWrite?: boolean;
+  /** Ids afetados por uma escrita (só identificadores, nunca valores de pacientes). */
+  targetIds?: string[];
 };
 
 export type ApptRow = {
@@ -25,10 +29,19 @@ export type BudgetRow = { presentedAt: string; totalCents: number; status: strin
 export type FinanceSummary = { receivedCents: number; overdueCents: number; overdueCount: number; upcomingCents: number; upcomingCount: number; expensesCents: number };
 export type ProcedureRow = { id: string; specialty: string; group: string | null; name: string; priceCents: number | null; custom: boolean };
 
+/** Linha crua de uma tabela (nomes de colunas do banco). */
+export type Row = Record<string, unknown>;
+/** Filtro genérico. A cláusula da clínica é sempre acrescentada pela implementação, nunca pelo chamador. */
+export type Q = {
+  eq?: Row; neq?: Row; in?: Record<string, unknown[]>; gte?: Record<string, string>; lte?: Record<string, string>;
+  isNull?: string[]; notNull?: string[]; ilike?: Record<string, string>; order?: [string, boolean][]; limit?: number;
+};
+
 export interface McpStore {
   findToken(hash: string): Promise<TokenRow | null>;
   touchToken(id: string, atISO: string): Promise<void>;
-  countCallsSince(tokenId: string, sinceISO: string): Promise<number>;
+  /** `writesOnly`: conta só chamadas de ferramentas de escrita (limite menor). */
+  countCallsSince(tokenId: string, sinceISO: string, writesOnly?: boolean): Promise<number>;
   audit(entry: AuditEntry): Promise<void>;
 
   clinic(clinicId: string): Promise<{ name: string; timezone: string } | null>;
@@ -42,4 +55,14 @@ export interface McpStore {
   patientOpenBalance(clinicId: string, patientId: string, today: string): Promise<{ openCents: number; overdueCents: number }>;
   finance(clinicId: string, q: { from: string; to: string; today: string }): Promise<FinanceSummary>;
   procedures(clinicId: string, q: { search?: string; specialty?: string; limit: number }): Promise<ProcedureRow[]>;
+
+  // Acesso genérico por tabela (leitura e escrita das ferramentas). Quem chama é o `boundDb` (db.ts), que fixa a
+  // clínica do token, restringe as tabelas e protege papéis de dono. Nunca exponha estes métodos às ferramentas.
+  rows(clinicId: string, table: string, q?: Q): Promise<Row[]>;
+  insert(clinicId: string, table: string, rows: Row[]): Promise<Row[]>;
+  update(clinicId: string, table: string, q: Q, patch: Row): Promise<Row[]>;
+  remove(clinicId: string, table: string, q: Q): Promise<Row[]>;
+  upsert(clinicId: string, table: string, rows: Row[], onConflict: string): Promise<Row[]>;
+  clinicRow(clinicId: string): Promise<Row | null>;
+  updateClinic(clinicId: string, patch: Row): Promise<void>;
 }

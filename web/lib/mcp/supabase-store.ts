@@ -1,7 +1,8 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { BASE_PROCEDURES, SPECIALTIES } from "@/lib/catalog";
-import type { ApptRow, McpStore, PatientRow, ProcedureRow } from "./store";
+import { TABLES } from "./db";
+import type { ApptRow, McpStore, PatientRow, ProcedureRow, Q, Row } from "./store";
 
 // Implementação real do McpStore: service role (ignora RLS), por isso TODA consulta filtra por clinic_id
 // recebido do token. Nunca aceite clinic_id vindo de argumentos de ferramenta.
@@ -32,13 +33,15 @@ export function supabaseMcpStore(): McpStore {
       return r ? { id: r.id, clinicId: r.clinic_id, name: r.name, scopes: r.scopes, expiresAt: r.expires_at, revokedAt: r.revoked_at } : null;
     },
     async touchToken(id, at) { must(await sb.from("mcp_tokens").update({ last_used_at: at }).eq("id", id)); },
-    async countCallsSince(tokenId, since) {
-      const r = await sb.from("mcp_audit_log").select("id", { count: "exact", head: true }).eq("token_id", tokenId).gte("created_at", since);
+    async countCallsSince(tokenId, since, writesOnly) {
+      let cq = sb.from("mcp_audit_log").select("id", { count: "exact", head: true }).eq("token_id", tokenId).gte("created_at", since);
+      if (writesOnly) cq = cq.eq("is_write", true);
+      const r = await cq;
       if (r.error) throw new Error(r.error.message);
       return r.count ?? 0;
     },
     async audit(e) {
-      must(await sb.from("mcp_audit_log").insert({ clinic_id: e.clinicId, token_id: e.tokenId, method: e.method, tool: e.tool ?? null, status: e.status, error_code: e.errorCode ?? null, duration_ms: e.durationMs, arg_keys: e.argKeys ?? [], ip: e.ip ?? null }));
+      must(await sb.from("mcp_audit_log").insert({ clinic_id: e.clinicId, token_id: e.tokenId, method: e.method, tool: e.tool ?? null, status: e.status, error_code: e.errorCode ?? null, duration_ms: e.durationMs, arg_keys: e.argKeys ?? [], ip: e.ip ?? null, is_write: !!e.isWrite, target_ids: e.targetIds ?? [] }));
     },
     async clinic(clinicId) {
       const r = must(await sb.from("clinics").select("name,timezone").eq("id", clinicId).maybeSingle());
@@ -106,5 +109,46 @@ export function supabaseMcpStore(): McpStore {
       const s = q.search ? norm(q.search) : null, sp = q.specialty ? norm(q.specialty) : null;
       return all.filter((p) => (!s || norm(p.name).includes(s)) && (!sp || norm(p.specialty).includes(sp))).slice(0, q.limit);
     },
+    // ---- acesso genérico (só via boundDb): SEMPRE com clinic_id do token; tabela precisa estar na lista ----
+    async rows(clinicId, table, q) {
+      // O PostgREST corta em 1000 linhas por consulta: acima disso, lê por páginas (peça `order` estável).
+      const want = q?.limit ?? 1000;
+      if (want <= 1000) return must(await filtered(sb.from(guard(table)).select("*").eq("clinic_id", clinicId), q)) as Row[];
+      const out: Row[] = [];
+      for (let from = 0; out.length < want; from += 1000) {
+        const page = must(await filtered(sb.from(guard(table)).select("*").eq("clinic_id", clinicId), { ...q, limit: undefined }).range(from, from + 999)) as Row[];
+        out.push(...page);
+        if (page.length < 1000) break;
+      }
+      return out.slice(0, want);
+    },
+    async insert(clinicId, table, rows) {
+      if (!rows.length) return [];
+      return must(await sb.from(guard(table)).insert(rows.map((r) => ({ ...r, clinic_id: clinicId }))).select()) as Row[];
+    },
+    async update(clinicId, table, q, patch) { return must(await filtered(sb.from(guard(table)).update(patch).eq("clinic_id", clinicId), q).select()) as Row[]; },
+    async remove(clinicId, table, q) { return must(await filtered(sb.from(guard(table)).delete().eq("clinic_id", clinicId), q).select()) as Row[]; },
+    async upsert(clinicId, table, rows, onConflict) {
+      return must(await sb.from(guard(table)).upsert(rows.map((r) => ({ ...r, clinic_id: clinicId })), { onConflict }).select()) as Row[];
+    },
+    async clinicRow(clinicId) { return must(await sb.from("clinics").select("name,contact,pdf_color,work_mode,timezone,active_specialty_ids").eq("id", clinicId).maybeSingle()) as Row | null; },
+    async updateClinic(clinicId, patch) { must(await sb.from("clinics").update(patch).eq("id", clinicId)); },
   };
+}
+
+const guard = (t: string) => { if (!(TABLES as readonly string[]).includes(t)) throw new Error("Tabela não permitida."); return t; };
+/** Aplica os filtros genéricos (a cláusula da clínica já foi aplicada por quem chama). */
+function filtered(query: any, q: Q = {}): any {
+  let r = query;
+  for (const [k, v] of Object.entries(q.eq ?? {})) r = r.eq(k, v);
+  for (const [k, v] of Object.entries(q.neq ?? {})) r = r.neq(k, v);
+  for (const [k, v] of Object.entries(q.in ?? {})) r = r.in(k, v);
+  for (const [k, v] of Object.entries(q.gte ?? {})) r = r.gte(k, v);
+  for (const [k, v] of Object.entries(q.lte ?? {})) r = r.lte(k, v);
+  for (const k of q.isNull ?? []) r = r.is(k, null);
+  for (const k of q.notNull ?? []) r = r.not(k, "is", null);
+  for (const [k, v] of Object.entries(q.ilike ?? {})) r = r.ilike(k, v);
+  for (const [k, asc] of q.order ?? []) r = r.order(k, { ascending: asc });
+  if (q.limit && typeof r.limit === "function") r = r.limit(q.limit);
+  return r;
 }

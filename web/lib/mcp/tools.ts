@@ -1,29 +1,22 @@
 import { z } from "zod";
-import type { ApptRow, McpStore, PatientRow } from "./store.ts";
-import { hasScope, type Scope } from "./scopes.ts";
+import type { ApptRow, PatientRow } from "./store.ts";
+import { hasAnyScope, hasScope } from "./scopes.ts";
 import { needsConfirmation, needsOutcome } from "../agenda.ts";
+import {
+  ToolError, tool, isoDate, range, reais, todayIn, addDays, clinicNow, type Tool, type ToolCtx,
+} from "./kit.ts";
+import { AGENDA_TOOLS } from "./tools-agenda.ts";
+import { PACIENTES_TOOLS } from "./tools-pacientes.ts";
+import { FINANCEIRO_TOOLS } from "./tools-financeiro.ts";
+import { CLINICO_TOOLS } from "./tools-clinico.ts";
+import { GESTAO_TOOLS } from "./tools-gestao.ts";
 
-// Ferramentas MCP (somente leitura). Cada uma declara o escopo exigido e valida a entrada com zod.
-// O clinicId vem SEMPRE do token (ctx), nunca da entrada. Saídas minimizam dados pessoais por padrão.
+// Ferramentas MCP. Leituras (abaixo) e escritas por área (tools-*.ts). Cada uma declara o escopo exigido e valida a
+// entrada com zod .strict(). O clinicId vem SEMPRE do token (ctx), nunca da entrada. Saídas minimizam dados pessoais.
 
-export type ToolCtx = { store: McpStore; clinicId: string; scopes: readonly string[]; timezone: string; now: Date };
+export { ToolError, todayIn };
+export type { ToolCtx };
 
-export class ToolError extends Error {}
-
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use o formato AAAA-MM-DD.").refine((s) => { const d = new Date(s + "T00:00:00Z"); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; }, "Data inválida.");
-const MAX_RANGE_DAYS = 62;
-
-export function todayIn(tz: string, now: Date) {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now); }
-  catch { return now.toISOString().slice(0, 10); }
-}
-const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
-function addDays(iso: string, n: number) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-function range(from: string, to: string) {
-  if (to < from) throw new ToolError("A data final é anterior à inicial.");
-  if (dayDiff(from, to) > MAX_RANGE_DAYS) throw new ToolError(`Período máximo de ${MAX_RANGE_DAYS} dias.`);
-}
-const reais = (cents: number) => Math.round(cents) / 100;
 const ageOf = (birth: string | null, today: string) => {
   if (!birth) return null;
   const y = Number(today.slice(0, 4)) - Number(birth.slice(0, 4));
@@ -44,13 +37,6 @@ function apptOut(a: ApptRow, ctx: ToolCtx) {
   };
 }
 
-/** "Agora" no fuso da clínica, como data local (as regras de lib/agenda.ts leem relógio local). */
-function clinicNow(tz: string, now: Date) {
-  try {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(now).map((x) => [x.type, x.value]));
-    return new Date(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
-  } catch { return now; }
-}
 function patientOut(p: PatientRow, today: string, sensitive: boolean) {
   return {
     id: p.id, nome: p.fullName, idade: ageOf(p.birthDate, today), sexo: p.sex, ultimo_atendimento: p.lastVisitAt, retorno_ativo: p.recallEnabled,
@@ -59,12 +45,10 @@ function patientOut(p: PatientRow, today: string, sensitive: boolean) {
   };
 }
 
-type Tool<S extends z.ZodType> = { name: string; description: string; scope: Scope; input: S; run: (args: z.infer<S>, ctx: ToolCtx) => Promise<unknown> };
-const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool<z.ZodType>;
 const sens = (ctx: ToolCtx) => hasScope(ctx.scopes, "sensivel:read");
 const clin = (ctx: ToolCtx) => hasScope(ctx.scopes, "clinico:read");
 
-export const TOOLS: Tool<z.ZodType>[] = [
+const READ_TOOLS: Tool[] = [
   tool({
     name: "listar_agenda",
     description: "Lista consultas da agenda da clínica. Informe `data` (um dia) ou `de` e `ate` (máx. 62 dias); sem nada, usa hoje. Filtro opcional por nome de profissional.",
@@ -163,10 +147,33 @@ export const TOOLS: Tool<z.ZodType>[] = [
   }),
 ];
 
+const ALL_SCOPES = ["agenda:read", "pacientes:read", "financeiro:read", "procedimentos:read", "clinico:read", "sensivel:read", "agenda:write", "pacientes:write", "clinico:write", "financeiro:write", "catalogo:write", "config:write", "equipe:write"] as const;
+
+const INFO_TOOL: Tool = tool({
+  name: "informacoes_clinica",
+  description: "Informa o nome da clínica, o fuso horário, a data e a hora de HOJE no fuso da clínica e o dia da semana. Chame primeiro sempre que o dono falar em datas relativas (hoje, amanhã, sexta, semana que vem) para converter em AAAA-MM-DD.",
+  scope: ALL_SCOPES,
+  input: z.object({}).strict(),
+  async run(_a, ctx) {
+    const c = await ctx.store.clinic(ctx.clinicId);
+    const today = todayIn(ctx.timezone, ctx.now);
+    const local = clinicNow(ctx.timezone, ctx.now);
+    const dias = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+    return { clinica: c?.name ?? null, fuso: ctx.timezone, hoje: today, dia_da_semana: dias[new Date(today + "T00:00:00Z").getUTCDay()], hora_agora: `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`, amanha: addDays(today, 1) };
+  },
+});
+
+export const TOOLS: Tool[] = [INFO_TOOL, ...READ_TOOLS, ...AGENDA_TOOLS, ...PACIENTES_TOOLS, ...FINANCEIRO_TOOLS, ...CLINICO_TOOLS, ...GESTAO_TOOLS];
+
+export const WRITE_TOOL_NAMES = new Set(TOOLS.filter((t) => t.write).map((t) => t.name));
+
 export function toolDefs(scopes: readonly string[]) {
-  return TOOLS.filter((t) => hasScope(scopes, t.scope)).map((t) => {
+  return TOOLS.filter((t) => hasAnyScope(scopes, t.scope)).map((t) => {
     const inputSchema = { ...(z.toJSONSchema(t.input) as Record<string, unknown>) };
     delete inputSchema.$schema;
-    return { name: t.name, description: t.description, inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } };
+    return {
+      name: t.name, description: t.description, inputSchema,
+      annotations: { readOnlyHint: !t.write, destructiveHint: !!t.destructive, idempotentHint: !t.write, openWorldHint: false },
+    };
   });
 }
