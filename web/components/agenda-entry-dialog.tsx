@@ -49,7 +49,7 @@ export function AgendaEntryDialog({ kind, preset, editing, professionals, onSwit
         {editing ? (confirmDel
           ? <Button variant="danger" onClick={async () => { await run(() => api.entries.remove(editing.id), "Item excluído."); onClose(); }}>Confirmar exclusão</Button>
           : <Button variant="danger" onClick={() => setConfirmDel(true)}><Trash2 aria-hidden className="size-4" />Excluir</Button>) : <span />}
-        <span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={save}>Salvar</Button></span>
+        <span className="flex flex-wrap gap-2">{editing && <Button variant="ghost" onClick={async () => { await run(() => api.entries.toggle(editing.id), editing.completed ? "Reaberto." : "Concluído."); onClose(); }}>{editing.completed ? "Reabrir" : "Marcar como concluído"}</Button>}<Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={save}>Salvar</Button></span>
       </>}>
       {!editing && <Segmented label="Tipo de compromisso" value={k} onChange={(v) => (v === "appointment" || v === "block" ? onSwitch(v) : setK(v))} options={TABS} />}
       <div className="mt-4 space-y-3">

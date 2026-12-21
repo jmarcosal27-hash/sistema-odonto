@@ -21,6 +21,7 @@ import { normalizeWorkingHours, type WorkingHours } from "./availability";
 import { checkRoomName } from "./rooms";
 import { checkHoliday } from "./holidays";
 import { checkEntry, type EntryDraft } from "./agenda-entries";
+import { detectReschedule } from "./reschedules";
 import { checkHofItem } from "./hof";
 import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
 import { checkMovement, checkRule, sameRuleKey } from "./cash";
@@ -33,7 +34,7 @@ import { adjustablePriceIds, checkTreatmentInput, loadRemote, makeRemoteApi, typ
 export { budgetItemsFor, loggedForAppointment } from "./remote";
 
 const KEY = "consultorio-db-v1";
-const VERSION = 16;
+const VERSION = 17;
 const listeners = new Set<() => void>();
 let cache: Db | null = null;
 
@@ -49,7 +50,7 @@ export function emptyDb(): Db {
     clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
-    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], timeBlocks: [],
+    laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], rescheduleLog: [], rescheduleSince: new Date().toISOString(), timeBlocks: [],
     cashMovements: [], cashReceipts: [], cashDays: [], commissionRules: [], commissionPayouts: [],
     insurers: [], insurerPrices: [], billingBatches: [], billingItems: [],
     templates: [
@@ -91,6 +92,8 @@ function migrate(db: Db): Db {
   // v15: feriados e recessos da clínica. Começa vazio; os nacionais saem da regra.
   db.holidays ??= [];
   db.entries ??= [];
+  db.rescheduleLog ??= [];
+  db.rescheduleSince ??= new Date().toISOString();
   // v11: caixa e comissões. Começam vazios; o caixa lê parcelas pagas, atendimentos recebidos e despesas que já existem.
   db.cashMovements ??= []; db.cashReceipts ??= []; db.cashDays ??= []; db.commissionRules ??= []; db.commissionPayouts ??= [];
   // v12: convênios e faturamento. Começam vazios; pacientes antigos seguem como particulares (sem insurerId).
@@ -242,8 +245,11 @@ function checkPrescriptionItems(items: Omit<PrescriptionItem, "id" | "medication
 /** Grava (ou atualiza) um agendamento já validado e aplica os efeitos colaterais (linha do tempo, retorno, lista de espera). */
 function applyAppointment(db: Db, a: Omit<Appointment, "id"> & { id?: string }) {
   const existing = a.id && db.appointments.find((x) => x.id === a.id);
-  if (existing) Object.assign(existing, a);
-  else {
+  if (existing) {
+    const rec = detectReschedule(existing, a, new Date().toISOString(), uid());
+    if (rec) db.rescheduleLog.push(rec);
+    Object.assign(existing, a);
+  } else {
     const id = uid();
     db.appointments.push({ ...a, id });
     if (a.patientId) event(db, a.patientId, "appointment_scheduled", "Compromisso marcado", id);

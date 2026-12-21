@@ -2,6 +2,7 @@ import type { WorkingHours } from "./availability";
 import type { AppointmentSession } from "./appointment-extras";
 import type { ClinicHoliday } from "./holidays";
 import type { AgendaEntry } from "./agenda-entries";
+import type { RescheduleRec } from "./reschedules";
 
 export type ToothCondition =
   | "healthy" | "erupting" | "decayed" | "failed_restoration" | "fractured"
@@ -572,6 +573,9 @@ export interface Db {
   holidays: ClinicHoliday[];
   /** Lembretes e eventos da agenda (não ocupam horário de paciente). */
   entries: AgendaEntry[];
+  /** Histórico de remarcações e quando ele começou (antes disso não há número confiável). */
+  rescheduleLog: RescheduleRec[];
+  rescheduleSince?: string;
   timeBlocks: TimeBlock[];
   insurers: Insurer[];
   insurerPrices: InsurerPrice[];

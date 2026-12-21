@@ -35,6 +35,7 @@ import { normalizeWorkingHours, validateWorkingHours, type WorkingHours } from "
 import { checkRoomName } from "./rooms";
 import { checkHoliday, type ClinicHoliday } from "./holidays";
 import { checkEntry, type AgendaEntry, type EntryDraft } from "./agenda-entries";
+import type { RescheduleRec } from "./reschedules";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -166,7 +167,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -201,6 +202,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       optional("clinic_holidays", [["date", true], ["id", true]]),
       // Lembretes e eventos (migration 20261223000001); se ainda não aplicada, a lista vem vazia.
       optional("agenda_entries", [["date", true], ["id", true]]),
+      // Histórico de remarcações (migration 20261224000001); sem a tabela, o relatório mostra "indisponível".
+      optional("appointment_changes", [["created_at", true], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -314,6 +317,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       procedureName: r.procedure_name as string, professionalName: s(r.professional_name), performedAt: r.performed_on as string, billedCents: r.billed_cents as number,
       paidCents: r.paid_cents as number, glossCents: r.gloss_cents as number, glossReason: s(r.gloss_reason), status: r.status as BillingItem["status"],
     })),
+    rescheduleSince: (chgR as Row[]).find((r) => r.kind === "start")?.created_at as string | undefined,
+    rescheduleLog: (chgR as Row[]).filter((r) => r.kind === "reschedule").map((r): RescheduleRec => ({ id: r.id as string, appointmentId: r.appointment_id as string, fromDate: String(r.from_date).slice(0, 10), fromTime: r.from_time ? String(r.from_time).slice(0, 5) : undefined, toDate: String(r.to_date).slice(0, 10), toTime: r.to_time ? String(r.to_time).slice(0, 5) : undefined, at: r.created_at as string, professionalId: (r.professional_id as string | null) ?? undefined, roomId: (r.room_id as string | null) ?? undefined })),
     entries: (entR as Row[]).map((r): AgendaEntry => ({ id: r.id as string, kind: r.kind as AgendaEntry["kind"], title: r.title as string, date: String(r.date).slice(0, 10), time: r.start_time ? String(r.start_time).slice(0, 5) : undefined, endTime: r.end_time ? String(r.end_time).slice(0, 5) : undefined, allDay: !!r.all_day, professionalId: (r.professional_id as string | null) ?? undefined, completed: !!r.completed })),
     holidays: (holR as Row[]).map((r): ClinicHoliday => ({ id: r.id as string, date: String(r.date).slice(0, 10), name: r.name as string, closed: !!r.closed })),
     rooms: (roomR as Row[]).map((r): Room => ({ id: r.id as string, name: r.name as string, active: r.active as boolean })),

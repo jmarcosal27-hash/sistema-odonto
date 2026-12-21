@@ -19,7 +19,9 @@ let r = buildReport({ appointments: [ap({ status: "done" }), ap({ status: "done"
 assert.deepEqual([r.scheduled, r.done, r.noShow, r.cancelled], [5, 3, 1, 1]);
 assert.equal(r.noShowRate, 0.25);
 assert.equal(pct(r.noShowRate), "25%");
-assert.equal(r.reschedules, null, "remarcação: indisponível, nunca inventada");
+assert.equal(r.reschedules, null, "sem histórico: indisponível, nunca inventada");
+r = buildReport({ appointments: [], professionals: [pro()], timeBlocks: [], rescheduleSince: "2026-12-01T00:00:00Z", rescheduleLog: [{ id: "1", appointmentId: "a", fromDate: "x", toDate: "y", at: "2026-12-21T10:00:00Z" }, { id: "2", appointmentId: "a", fromDate: "y", toDate: "z", at: "2026-12-21T11:00:00Z" }] }, F);
+assert.equal(r.reschedules, 2, "remarcada duas vezes = duas");
 
 // Denominador zero = indisponível.
 r = buildReport({ appointments: [ap({ status: "confirmed" })], professionals: [pro()], timeBlocks: [] }, F);

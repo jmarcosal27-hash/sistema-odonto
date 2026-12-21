@@ -5,9 +5,10 @@ import { closedHoliday } from "./holidays.ts";
 import { shiftDay } from "./holidays.ts";
 import type { Appointment, Professional, TimeBlock } from "./types";
 import type { ClinicHoliday } from "./holidays.ts";
+import { countReschedules, type RescheduleRec } from "./reschedules.ts";
 
 export interface ReportFilters { from: string; to: string; professionalId?: string; roomId?: string }
-export interface ReportInput { appointments: Appointment[]; professionals: Professional[]; timeBlocks: TimeBlock[]; holidays?: ClinicHoliday[] }
+export interface ReportInput { appointments: Appointment[]; professionals: Professional[]; timeBlocks: TimeBlock[]; holidays?: ClinicHoliday[]; rescheduleLog?: RescheduleRec[]; rescheduleSince?: string }
 export interface Report {
   scheduled: number; done: number; noShow: number; cancelled: number;
   /** Faltas ÷ (atendidos + faltas). null = sem base de cálculo. */
@@ -15,8 +16,8 @@ export interface Report {
   /** Minutos reservados ÷ minutos disponíveis, 0..1. null = sem disponibilidade no período. */
   occupancy: number | null;
   bookedMinutes: number; availableMinutes: number; freeMinutes: number;
-  /** Sempre null: histórico de remarcações ainda não existe. */
-  reschedules: null;
+  /** null = sem histórico confiável para o período (começa antes do registro). */
+  reschedules: number | null;
   days: number;
 }
 
@@ -78,7 +79,7 @@ export function buildReport(input: ReportInput, f: ReportFilters): Report {
     noShowRate: done + noShow > 0 ? noShow / (done + noShow) : null,
     occupancy: available > 0 ? Math.min(1, booked / available) : null,
     bookedMinutes: booked, availableMinutes: available, freeMinutes: Math.max(0, available - booked),
-    reschedules: null, days: days.length,
+    reschedules: countReschedules(input.rescheduleLog, input.rescheduleSince, f), days: days.length,
   };
 }
 

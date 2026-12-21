@@ -16,7 +16,7 @@ export default function Page() {
   const [pro, setPro] = useState("");
   const [room, setRoom] = useState("");
   const bad = !from || !to || from > to;
-  const r = useMemo(() => (db && !bad ? buildReport({ appointments: db.appointments, professionals: db.professionals, timeBlocks: db.timeBlocks, holidays: db.holidays }, { from, to, professionalId: pro || undefined, roomId: room || undefined }) : null), [db, bad, from, to, pro, room]);
+  const r = useMemo(() => (db && !bad ? buildReport({ appointments: db.appointments, professionals: db.professionals, timeBlocks: db.timeBlocks, holidays: db.holidays, rescheduleLog: db.rescheduleLog, rescheduleSince: db.rescheduleSince }, { from, to, professionalId: pro || undefined, roomId: room || undefined }) : null), [db, bad, from, to, pro, room]);
   if (!db) return <PageSkeleton />;
   const rows: [string, string, string][] = r ? [
     ["Agendamentos", String(r.scheduled), "Compromissos de pacientes no período, de qualquer situação."],
@@ -26,7 +26,7 @@ export default function Page() {
     ["Taxa de faltas", pct(r.noShowRate), "Faltas ÷ (atendidos + faltas). Indisponível quando não houve atendidos nem faltas."],
     ["Ocupação", pct(r.occupancy), "Minutos reservados ÷ minutos disponíveis (expediente menos bloqueios e feriados fechados). Encaixes simultâneos contam uma vez."],
     ["Horário livre", r.availableMinutes ? hoursText(r.freeMinutes) : "indisponível", `Disponível: ${hoursText(r.availableMinutes)} · Reservado: ${hoursText(r.bookedMinutes)}.`],
-    ["Remarcações", "indisponível", "O sistema ainda não registra o histórico de mudanças de data e hora; não há número confiável."],
+    ["Remarcações", r.reschedules === null ? "indisponível" : String(r.reschedules), r.reschedules === null ? "O período começa antes do início do registro de remarcações; não há número confiável." : "Mudanças de data ou hora de agendamentos já existentes, contadas a partir do início do registro."],
   ] : [];
   return (
     <div className="space-y-4">
