@@ -17,11 +17,8 @@ export const NEXT_ACTION: Partial<Record<AppointmentStatus, string>> = {
   to_confirm: "Confirmar", confirmed: "Marcou chegada", waiting: "Iniciar atendimento", in_service: "Concluir",
 };
 
-/** Cor do profissional (hex salvo no cadastro); sem cor válida cai no violeta da marca. */
-export const proColor = (c?: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : "var(--brand)");
-
-/** Fundo do bloco: 14% da cor do profissional sobre a folha, para o texto `ink` manter contraste AA nos dois temas. */
-export const proTint = (c?: string) => `color-mix(in srgb, ${proColor(c)} 14%, var(--surface-200))`;
+// Cor do profissional e fundo do bloco moraram aqui; agora ficam em lib/agenda-card.ts (puro e testado). Re-exportados para não quebrar quem importa daqui.
+export { proColor, proTint } from "@/lib/agenda-card";
 
 /** Área de toque de 44px sem aumentar o visual (WCAG 2.5.5); só sobrepõe o entorno do botão. */
 const TOUCH = "relative after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2";

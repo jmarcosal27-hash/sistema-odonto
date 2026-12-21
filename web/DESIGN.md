@@ -70,7 +70,7 @@ Hierarquia vem de tamanho e peso, não de caixas coloridas.
 - `Modal`: folha com cabeçalho de filete fino, fundo escurecido com leve desfoque; no celular sobe como gaveta.
 - `Badge` (carimbo), `Serial`, `SheetTitle`, `Kpi`, `Segmented` (contêiner `md`, itens `xs`, quebra linha com gap, alvo mín. 44px no toque), `Toggle`, `Avatar`, `Empty`, `Skeleton`, `ErrorNote`.
 - Tabelas: cabeçalho 12px `ink-muted` sobre filete `border`; linhas separadas por `border`; linha "agora" em `brand-soft` com horário em violeta.
-- Agenda: bloco com borda de 1px na cor do estado (sem faixa lateral), nome do paciente primeiro e horário · procedimento na segunda linha.
+- Agenda: bloco com fundo da situação (cor + ícone, nunca só cor) e barra lateral de 3px na cor do profissional; nome do paciente primeiro, horário–fim · procedimento na segunda linha, profissional/etiqueta na terceira quando há altura. A situação ocupa só 28px no canto; a comanda aparece ao passar o mouse/focar. A linha do horário atual é violeta (`brand`), nunca vermelha.
 
 ## Movimento
 

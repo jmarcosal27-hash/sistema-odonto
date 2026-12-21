@@ -1,21 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Lock, Minus, Plus, Receipt, Search, SlidersHorizontal, UserCog, Zap } from "lucide-react";
-import { api, useDb, useRemoteState } from "@/lib/store";
+import { useRouter } from "next/navigation";
+import { ChevronDown, Lock, Minus, Plus, Search, Settings2, SlidersHorizontal, UserCog, Zap } from "lucide-react";
+import { api, isReadOnly, useDb, useRemoteState } from "@/lib/store";
+import { canAccess } from "@/lib/roles";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
 import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, matchesPatient, toMin } from "@/lib/agenda";
-import { DAY_END_H, DAY_START_H, cardBox, gridMinWidth, gridTemplate, laneBox, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
+import { DAY_END_H, DAY_START_H, cardBox, gridMinWidth, gridTemplate, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
 import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
 import { AgendaToolbar } from "@/components/agenda-toolbar";
+import { AgendaQuickActions } from "@/components/agenda-quick-actions";
+import { TreatmentForm } from "@/components/treatment-form";
+import { CreateOpportunityDialog } from "@/components/sales-dialogs";
+import { quickActions, slotHint, type QuickActionId } from "@/lib/agenda-actions";
+import { DEFAULT_PREFS, PREFS_KEY, parsePrefs } from "@/lib/agenda-prefs";
 import { AgendaMiniCalendar } from "@/components/agenda-mini-calendar";
 import { AppointmentForm } from "@/components/appointment-form";
 import { AppointmentCheckout } from "@/components/appointment-checkout";
-import { STATUS_CARD, StatusCheck, StatusPopover, proColor, proTint } from "@/components/agenda-status";
+import { StatusCheck, proColor } from "@/components/agenda-status";
+import { AgendaAppointmentCard } from "@/components/agenda-appointment-card";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
 import { BlockDetail, BlockDialog } from "@/components/block-dialog";
-import { useAction } from "@/components/toast";
+import { useAction, useToast } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
 import { useAppointmentActions } from "@/components/appointment-actions";
 
@@ -34,11 +42,17 @@ export default function Page() {
   const actions = useAppointmentActions();
   const [day, setDay] = useState(todayISO());
   const [view, setView] = useState<"day" | "week">("day");
-  const [zoom, setZoom] = useState<"30" | "60">("30");
-  const [colW, setColW] = useState(200);
-  const [side, setSide] = useState(true); // painel de calendário e configurações (só em telas largas)
-  const [colorBy, setColorBy] = useState<"pro" | "status">("pro");
-  const [hideWeekend, setHideWeekend] = useState(false);
+  const [zoom, setZoom] = useState<"30" | "60">(DEFAULT_PREFS.zoom);
+  const [colW, setColW] = useState(DEFAULT_PREFS.colW);
+  const [side, setSide] = useState(DEFAULT_PREFS.side); // painel de calendário e busca (só em telas largas)
+  const [colorBy, setColorBy] = useState<"pro" | "status">(DEFAULT_PREFS.colorBy);
+  const [hideWeekend, setHideWeekend] = useState(DEFAULT_PREFS.hideWeekend);
+  const [showSettings, setShowSettings] = useState(false);
+  const [treat, setTreat] = useState(false);
+  const [sale, setSale] = useState(false);
+  const prefsLoaded = useRef(false);
+  const router = useRouter();
+  const toast = useToast();
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [form, setForm] = useState<{ preset?: Partial<Appointment>; editing?: Appointment } | null>(null);
   const [checkout, setCheckout] = useState<Appointment | null>(null);
@@ -68,6 +82,18 @@ export default function Page() {
   // Atalho vindo do Início ou da busca (Ctrl+K): /agenda?nova=1 abre a marcação direto.
   useEffect(() => { if (new URLSearchParams(window.location.search).get("nova") === "1") setForm({ preset: { date: todayISO() } }); }, []);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
+  // Preferências visuais ficam só neste navegador. Lê uma vez ao abrir; só grava depois de ler (senão o padrão apagaria o salvo).
+  useEffect(() => {
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(PREFS_KEY); } catch { /* navegação privada: usa o padrão */ }
+    const p = parsePrefs(raw);
+    setZoom(p.zoom); setColW(p.colW); setColorBy(p.colorBy); setHideWeekend(p.hideWeekend); setSide(p.side);
+    prefsLoaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!prefsLoaded.current) return;
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ zoom, colW, colorBy, hideWeekend, side })); } catch { /* sem armazenamento: segue sem salvar */ }
+  }, [zoom, colW, colorBy, hideWeekend, side]);
   const ready = !!db;
   // Abre a grade perto da hora atual (uma hora antes); fora do expediente, às 8h.
   useEffect(() => {
@@ -113,6 +139,15 @@ export default function Page() {
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const hours = Array.from({ length: END - START }, (_, i) => START + i);
   const hasPros = db.professionals.length > 0;
+  const role = remote?.status === "ready" ? remote.session.role : undefined;
+  // Cada ação abre o fluxo que já existe; nada é gravado a partir daqui.
+  const pickAction = (id: QuickActionId) => {
+    if (id === "appointment") setForm({ preset: { date: day } });
+    else if (id === "block") setBlockForm({ date: day });
+    else if (id === "treatment") setTreat(true);
+    else if (id === "sale") setSale(true);
+    else router.push("/agenda/espera");
+  };
 
   // Colunas do dia: um profissional por coluna. Profissional inativo só aparece se tiver compromisso no dia.
   const dayColumns = (d: string): Col[] => {
@@ -148,76 +183,17 @@ export default function Page() {
     // Corta o que sai da janela das 7h às 22h. Inteiro fora dela continua aparecendo como antes (nunca esconder um agendamento).
     const { top, height } = cardBox(toMin(a.time!), a.durationMinutes, ppm, START * 60, END * 60)
       ?? { top: Math.max(0, (toMin(a.time!) - START * 60) * ppm), height: Math.max(28, a.durationMinutes * ppm - 2) };
-    const lane = laneBox(a.lane, a.lanes);
-    const pro = proOf(a.professionalId);
     const what = a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind];
-    const personal = a.kind === "personal";
-    const aria = `${a.time} ${who}, ${what}, ${a.durationMinutes} minutos, ${STATUS_LABEL[a.status].toLowerCase()}${pro ? `, ${pro.name}` : ""}${a.forced ? ", encaixe" : ""}${a.label ? `, etiqueta ${a.label}` : ""}`;
-    const parts = who.trim().split(/\s+/);
-    const shortName = personal || parts.length < 3 ? who : `${parts[0]} ${parts[parts.length - 1]}`; // nome e sobrenome
+    const canCheckout = a.kind !== "personal" && !!a.patientId && !!a.procedures?.length;
     return (
-      <div key={a.id} className="absolute z-20" style={{ top, height, left: `calc(${lane.left}% + 2px)`, width: `calc(${lane.width}% - 4px)` }}>
-        <button type="button" onClick={() => setForm({ editing: a })} aria-label={aria} title={aria}
-          style={personal || colorBy === "status" ? undefined : { background: proTint(pro?.color), borderLeftColor: proColor(pro?.color) }}
-          className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 pr-14 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]",
-            personal ? "border-ink-muted bg-surface-300" : colorBy === "status" && STATUS_CARD[a.status], a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
-          <span className={cx("block truncate text-xs leading-4", a.status === "no_show" && "text-ink-muted line-through")}>
-            {a.forced && <Zap aria-hidden className="mr-0.5 inline size-3 text-warning" />}{a.forced && <span className="sr-only">Encaixe. </span>}<span className="font-bold">{a.time}</span> {shortName}
-          </span>
-          {height >= 40 && <span className="block truncate text-[11px] leading-4 text-ink-muted">{what}</span>}
-          {col.mode === "all" && pro && height >= 56 && <span className="block truncate text-[11px] leading-4 text-ink-muted"><span aria-hidden className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: proColor(pro.color) }} />{pro.name}</span>}
-        </button>
-        {!personal && (
-          <div className="absolute right-1 top-0.5 z-10 flex items-center">
-            {a.patientId && a.procedures?.length && (a.status === "in_service" || a.status === "done") ? (
-              <button type="button" onClick={() => setCheckout(a)} aria-label={`Comanda de ${who}`} title="Comanda"
-                className="relative grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2">
-                <Receipt aria-hidden className="size-3.5" strokeWidth={1.75} />
-              </button>
-            ) : null}
-            <StatusPopover status={a.status} who={who} onPick={(s) => void setStatus(a, s)} onDelete={actions.canDelete ? () => void actions.remove(a) : undefined} onCheckout={a.patientId && a.procedures?.length ? () => setCheckout(a) : undefined} />
-          </div>
-        )}
-      </div>
+      <AgendaAppointmentCard key={a.id} a={a} who={who} what={what} pro={proOf(a.professionalId)} top={top} height={height} showPro={col.mode === "all"} colorBy={colorBy}
+        onOpen={() => setForm({ editing: a })} onPick={(s) => void setStatus(a, s)}
+        onCheckout={canCheckout ? () => setCheckout(a) : undefined} onDelete={actions.canDelete ? () => void actions.remove(a) : undefined} />
     );
   };
 
   const filterPanel = (
     <Card className={cx("space-y-4 p-3", showFilters ? "block" : "hidden", "xl:block")}>
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold">Configurações</h2>
-        <div>
-          <label htmlFor="agenda-colw" className="mb-1 flex justify-between text-xs text-ink-muted"><span>Largura das colunas</span><span className="tabular-nums">{colW}px</span></label>
-          <input id="agenda-colw" type="range" min={140} max={320} step={10} value={colW} onChange={(e) => setColW(Number(e.target.value))} className="h-11 w-full accent-[var(--brand)]" />
-        </div>
-        <div className="space-y-1">
-          <span id="agenda-step" className="text-xs text-ink-muted">Intervalo de tempo</span>
-          <div role="group" aria-labelledby="agenda-step" className="flex items-center justify-between gap-1">
-            <button type="button" aria-label="Diminuir intervalo" disabled={zoom === "30"} onClick={() => setZoom("30")} className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Minus aria-hidden className="size-4" /></button>
-            <span aria-live="polite" className="w-16 text-center text-sm font-semibold tabular-nums">{step} min</span>
-            <button type="button" aria-label="Aumentar intervalo" disabled={zoom === "60"} onClick={() => setZoom("60")} className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Plus aria-hidden className="size-4" /></button>
-          </div>
-        </div>
-        <div className="space-y-1">
-          <span className="text-xs text-ink-muted">Cores dos agendamentos</span>
-          <div><Segmented size="sm" label="Cores dos agendamentos" value={colorBy} onChange={setColorBy} options={[{ value: "pro", label: "Por profissional" }, { value: "status", label: "Por status" }]} /></div>
-        </div>
-      </div>
-      <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Profissionais</h2>
-          {isOwner && <button type="button" onClick={() => setManaging(true)} className="inline-flex h-10 items-center gap-1 rounded-md px-3 text-xs font-semibold text-brand hover:bg-brand-soft"><UserCog aria-hidden className="size-4" />Gerenciar</button>}
-        </div>
-        <ul>
-          {db.professionals.map((p) => (
-            <li key={p.id}><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={!hidden.has(p.id)} onChange={() => toggle(p.id)} />
-              <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: proColor(p.color) }} /><span className="min-w-0 flex-1 truncate">{p.name}</span>{!p.active && <span className="text-xs text-ink-muted">(inativo)</span>}</label></li>
-          ))}
-          <li><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={!hidden.has(NO_PROFESSIONAL)} onChange={() => toggle(NO_PROFESSIONAL)} />
-            <span aria-hidden className="size-3 rounded-full border border-dashed border-ink-muted" />Sem profissional</label></li>
-        </ul>
-        {!hasPros && <p className="mt-1 text-xs text-ink-muted">{isOwner ? "Cadastre os dentistas em Gerenciar para ver uma coluna por profissional." : "O dono da clínica cadastra os profissionais."}</p>}
-      </div>
       <div>
         <label htmlFor="busca-agenda" className="mb-1 flex items-center gap-1 text-sm font-semibold"><Search aria-hidden className="size-4" />Buscar agendamento</label>
         <Input id="busca-agenda" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nome ou telefone" />
@@ -235,12 +211,56 @@ export default function Page() {
           </ul>
         )}
       </div>
+      <div>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Profissionais</h2>
+          {isOwner && <button type="button" onClick={() => setManaging(true)} className="inline-flex h-10 items-center gap-1 rounded-md px-3 text-xs font-semibold text-brand hover:bg-brand-soft"><UserCog aria-hidden className="size-4" />Gerenciar</button>}
+        </div>
+        <ul>
+          {db.professionals.map((p) => (
+            <li key={p.id}><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={!hidden.has(p.id)} onChange={() => toggle(p.id)} />
+              <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: proColor(p.color) }} /><span className="min-w-0 flex-1 truncate">{p.name}</span>{!p.active && <span className="text-xs text-ink-muted">(inativo)</span>}</label></li>
+          ))}
+          <li><label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={!hidden.has(NO_PROFESSIONAL)} onChange={() => toggle(NO_PROFESSIONAL)} />
+            <span aria-hidden className="size-3 rounded-full border border-dashed border-ink-muted" />Sem profissional</label></li>
+        </ul>
+        {!hasPros && <p className="mt-1 text-xs text-ink-muted">{isOwner ? "Cadastre os dentistas em Gerenciar para ver uma coluna por profissional." : "O dono da clínica cadastra os profissionais."}</p>}
+      </div>
       <div className="space-y-1.5 text-xs">
         <p className="text-sm font-semibold">Legenda</p>
         {STATUS_ORDER.filter((s) => s !== "cancelled").map((s) => <p key={s} className="flex items-center gap-2"><StatusCheck status={s} />{STATUS_LABEL[s]}</p>)}
-        <p className="text-ink-muted">Clique no check do bloco para avançar: confirmar, chegada, atendimento, concluído.</p>
+        <p className="text-ink-muted">Clique no ícone do cartão para avançar: confirmar, chegada, atendimento, concluído. A barra lateral do cartão é a cor do profissional.</p>
         <p className="flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm border border-border-strong" style={{ backgroundImage: HATCH }} />Horário bloqueado</p>
         <p className="flex items-center gap-2"><Zap aria-hidden className="size-3.5 text-warning" />Encaixe (marcado sobre outro horário)</p>
+      </div>
+      <div className="border-t border-border pt-2">
+        <button type="button" aria-expanded={showSettings} aria-controls="agenda-settings" onClick={() => setShowSettings((v) => !v)}
+          className="flex h-11 w-full items-center justify-between rounded-md px-1 text-sm font-semibold hover:bg-surface-300">
+          <span className="inline-flex items-center gap-2"><Settings2 aria-hidden className="size-4" />Configurações da agenda</span>
+          <ChevronDown aria-hidden className={cx("size-4 transition-transform", showSettings && "rotate-180")} />
+        </button>
+        {showSettings && (
+          <div id="agenda-settings" className="space-y-3 pt-2">
+            <div>
+              <label htmlFor="agenda-colw" className="mb-1 flex justify-between text-xs text-ink-muted"><span>Largura mínima das colunas</span><span className="tabular-nums">{colW}px</span></label>
+              <input id="agenda-colw" type="range" min={140} max={320} step={10} value={colW} onChange={(e) => setColW(Number(e.target.value))} className="h-11 w-full accent-[var(--brand)]" />
+            </div>
+            <div className="space-y-1">
+              <span id="agenda-step" className="text-xs text-ink-muted">Intervalo de tempo</span>
+              <div role="group" aria-labelledby="agenda-step" className="flex items-center justify-between gap-1">
+                <button type="button" aria-label="Diminuir intervalo" disabled={zoom === "30"} onClick={() => setZoom("30")} className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Minus aria-hidden className="size-4" /></button>
+                <span aria-live="polite" className="w-16 text-center text-sm font-semibold tabular-nums">{step} min</span>
+                <button type="button" aria-label="Aumentar intervalo" disabled={zoom === "60"} onClick={() => setZoom("60")} className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Plus aria-hidden className="size-4" /></button>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs text-ink-muted">Cor de fundo dos agendamentos</span>
+              <div><Segmented size="sm" label="Cor de fundo dos agendamentos" value={colorBy} onChange={setColorBy} options={[{ value: "status", label: "Por situação" }, { value: "pro", label: "Por profissional" }]} /></div>
+            </div>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => setHideWeekend(e.target.checked)} />Esconder fim de semana (visão Semana)</label>
+            <p className="text-xs text-ink-muted">Estas escolhas ficam salvas só neste navegador.</p>
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -248,9 +268,10 @@ export default function Page() {
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
-      <AgendaToolbar side={side} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={view} onView={setView} hideWeekend={hideWeekend} onHideWeekend={setHideWeekend}
+      <AgendaToolbar side={side} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={view} onView={setView}
         onPrev={() => setDay(addDays(day, view === "day" ? -1 : -7))} onNext={() => setDay(addDays(day, view === "day" ? 1 : 7))} onToday={() => setDay(todayISO())}
-        onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })} />
+        onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
+        more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
       <div className={cx("grid gap-3", side && "xl:grid-cols-[232px_1fr]")}>
         <div className={cx("space-y-3 xl:max-h-[calc(100dvh-9.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
           <AgendaMiniCalendar month={month} day={day} count={(d) => everyone(d).length} onSelect={setDay} onShift={shiftMonth} />
@@ -316,8 +337,10 @@ export default function Page() {
                                   const to = neighborSlot(slots.indexOf(e.currentTarget), e.key, slots.length);
                                   if (to !== null) { e.preventDefault(); slots[to].focus(); slots[to].scrollIntoView({ block: "nearest" }); }
                                 }}
-                                className={cx("absolute inset-x-0 hover:bg-brand-soft/60 focus:bg-brand-soft", min % 60 === 0 ? "border-t border-border" : "border-t border-dotted border-border/60")}
-                                style={{ top: i * step * ppm, height: step * ppm }} />
+                                className={cx("group/slot absolute inset-x-0 hover:bg-brand-soft/60 focus:bg-brand-soft", min % 60 === 0 ? "border-t border-border" : "border-t border-dotted border-border/60")}
+                                style={{ top: i * step * ppm, height: step * ppm }}>
+                                <span aria-hidden className="pointer-events-none hidden truncate px-2 text-left text-[11px] font-semibold text-brand group-hover/slot:block group-focus-visible/slot:block">+ {slotHint("free", fmtMin(min))}</span>
+                              </button>
                             );
                           })}
                           {colBlocks(d, col).map((b) => (
@@ -328,8 +351,8 @@ export default function Page() {
                             </button>
                           ))}
                           {d === todayISO() && nowMin >= START * 60 && nowMin <= END * 60 && (
-                            <div aria-hidden className="pointer-events-none absolute inset-x-0 z-30 border-t border-danger" style={{ top: (nowMin - START * 60) * ppm }}>
-                              <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-danger" />
+                            <div aria-hidden className="pointer-events-none absolute inset-x-0 z-30 border-t border-brand" style={{ top: (nowMin - START * 60) * ppm }}>
+                              <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-brand" />
                             </div>
                           )}
                           {placed.map((a) => apptCard(a, col))}
@@ -343,6 +366,8 @@ export default function Page() {
           )}
         </Card>
       </div>
+      {treat && <TreatmentForm open onClose={() => setTreat(false)} />}
+      {sale && <CreateOpportunityDialog db={db} onClose={() => setSale(false)} onCreated={() => toast("Oportunidade criada em Vendas.")} />}
       {checkout && <AppointmentCheckout appointment={checkout} onClose={() => setCheckout(null)} />}
       {form && <AppointmentForm open onClose={() => setForm(null)} preset={form.preset} editing={form.editing} />}
       {blockForm && <BlockDialog db={db} preset={blockForm} onClose={() => setBlockForm(null)} />}

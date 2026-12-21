@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, Plus } from "lucide-react";
 import { Button, Segmented } from "@/components/ui";
 import { AgendaTabs } from "@/components/agenda-tabs";
@@ -9,20 +10,20 @@ import { plural } from "@/lib/format";
  * Barra única da agenda: abas, navegação, título, visão e ações na mesma linha (quebra em duas só em telas estreitas).
  * Antes eram duas linhas (abas + barra dentro do cartão), o que escondia horários em notebooks.
  */
-export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, hideWeekend, onHideWeekend, onPrev, onNext, onToday, onBlock, onNew }: {
+export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more }: {
   side: boolean;
   onToggleSide: () => void;
   label: string;
   total: number;
   view: "day" | "week";
   onView: (v: "day" | "week") => void;
-  hideWeekend: boolean;
-  onHideWeekend: (v: boolean) => void;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
   onBlock: () => void;
   onNew: () => void;
+  /** Menu de ações extras, ao lado de Adicionar. */
+  more?: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:justify-start">
@@ -35,10 +36,10 @@ export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, 
       </div>
       <h2 className="order-last w-full text-center text-sm font-semibold text-brand first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {view === "week" && <label className="flex min-h-10 items-center gap-1.5 text-xs"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => onHideWeekend(e.target.checked)} />Sem fim de semana</label>}
         <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={[{ value: "day", label: "Dia" }, { value: "week", label: "Semana" }]} />
         <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" />Bloquear</Button>
         <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Adicionar</Button>
+        {more}
       </div>
     </div>
   );

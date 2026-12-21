@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { hotkeyAllowed } from "./agenda-actions";
 
 /**
  * Atalhos de uma tecla para a tela atual (ex.: { n: novaConsulta }).
@@ -14,9 +15,7 @@ export function useHotkeys(map: Record<string, () => void>, enabled = true) {
     const on = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement;
-      if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (/^(radio|tab|option|menuitem|slider)$/.test(t.getAttribute("role") ?? "")) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (!hotkeyAllowed({ tagName: t.tagName, isContentEditable: t.isContentEditable, role: t.getAttribute("role") }, !!document.querySelector('[role="dialog"]'))) return;
       const fn = ref.current[e.key.toLowerCase()];
       if (fn) { e.preventDefault(); fn(); }
     };
