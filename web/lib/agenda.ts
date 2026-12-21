@@ -196,7 +196,7 @@ export function needsOutcome(a: Slot, now = new Date()): boolean {
   return !!a.patientId && a.kind !== "personal" && OPEN_STATUSES.includes(a.status) && hasEnded(a, now);
 }
 
-/** Ainda a confirmar e dentro da janela (padrão: hoje e os próximos 2 dias), sem ter começado. */
+/** Ainda a confirmar e dentro da janela (padrão: hoje e os próximos 7 dias), sem ter começado. */
 export function needsConfirmation(a: Slot, now = new Date(), windowDays = 7): boolean {
   if (!a.patientId || a.kind === "personal" || a.status !== "to_confirm" || needsOutcome(a, now)) return false;
   const limit = new Date(now.getFullYear(), now.getMonth(), now.getDate() + windowDays);
