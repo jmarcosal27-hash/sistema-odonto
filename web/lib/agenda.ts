@@ -1,8 +1,9 @@
 // Regras puras da agenda (sem React nem acesso a dados). Usadas pela tela, pelo formulário
 // e pelas duas camadas de dados (store local e remote), para as regras serem uma só.
-// Sem imports de execução de propósito: o scripts/agenda-test.mjs roda este arquivo direto no Node.
+// Só importa tipos e ./availability.ts (também puro): os testes rodam este arquivo direto no Node.
 
 import type { Appointment, AppointmentProcedure, AppointmentStatus, Db, Professional } from "./types";
+import { describeDay, dayWindows, fitsWorkingHours, LEGACY_END_MIN, LEGACY_START_MIN } from "./availability.ts";
 
 export const STATUS_ORDER: AppointmentStatus[] = ["to_confirm", "confirmed", "waiting", "in_service", "done", "no_show", "cancelled"];
 
@@ -92,11 +93,25 @@ export function findConflict(db: Pick<Db, "appointments" | "timeBlocks">, a: Can
 }
 
 /**
+ * Mensagem se o atendimento cai fora do expediente configurado do profissional; null caso contrário.
+ * Sem profissional, sem horário, cancelado ou sem expediente configurado para o dia: nunca bloqueia.
+ */
+export function outsideWorkingHours(pro: Pick<Professional, "name" | "workingHours"> | undefined, a: Pick<Appointment, "date" | "time" | "durationMinutes" | "status">): string | null {
+  if (!pro || !a.time || a.status === "cancelled") return null;
+  if (fitsWorkingHours(pro.workingHours, a.date, toMin(a.time), a.durationMinutes)) return null;
+  return `${a.time} fica fora do expediente de ${pro.name} (${describeDay(pro.workingHours, a.date)}).`;
+}
+
+/**
  * Valida e limpa um agendamento antes de gravar. Compartilhado pelas duas camadas de dados.
  * Encaixe (`forced`) ignora conflito de horário, mas nunca profissional inexistente.
  */
 export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: string }>(db: Pick<Db, "appointments" | "timeBlocks" | "professionals">, a: T): T {
-  if (a.professionalId && !db.professionals.some((p) => p.id === a.professionalId)) throw new Error("Profissional não encontrado.");
+  const pro = a.professionalId ? db.professionals.find((p) => p.id === a.professionalId) : undefined;
+  if (a.professionalId && !pro) throw new Error("Profissional não encontrado.");
+  // Profissional inativo não recebe agenda nova. Quem já está marcado com ele continua editável (histórico), desde que não troque para outro inativo.
+  const before = a.id ? db.appointments.find((x) => x.id === a.id) : undefined;
+  if (pro && !pro.active && before?.professionalId !== pro.id && a.status !== "cancelled") throw new Error(`${pro.name} está inativo e não recebe novos agendamentos.`);
   const procedures = checkProcedures(a.procedures);
   const label = a.label?.trim().slice(0, MAX_LABEL) || undefined;
   const out = { ...a, procedures, label, forced: a.forced || undefined } as T;
@@ -104,6 +119,8 @@ export function prepareAppointment<T extends Omit<Appointment, "id"> & { id?: st
   if (!out.forced) {
     const clash = findConflict(db, out);
     if (clash) throw new Error(`${clash.text} Marque "Forçar encaixe" para marcar mesmo assim.`);
+    const off = outsideWorkingHours(pro, out);
+    if (off) throw new Error(`${off} Marque "Forçar encaixe" para marcar mesmo assim.`);
   }
   return out;
 }
@@ -185,17 +202,25 @@ export function agendaPending<T extends Slot & { id: string }>(list: T[], now = 
 
 // ---------- Horário livre ----------
 
-export const DAY_START_MIN = 7 * 60;
-export const DAY_END_MIN = 22 * 60;
+export const DAY_START_MIN = LEGACY_START_MIN;
+export const DAY_END_MIN = LEGACY_END_MIN;
 
-/** Primeiro horário livre do dia (para o mesmo profissional), de `after` em diante, em passos de 15 min. */
-export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks">, q: { date: string; durationMinutes: number; professionalId?: string; id?: string; after?: string; step?: number }): string | null {
+/**
+ * Primeiro horário livre do dia (para o mesmo profissional), de `after` em diante, em passos de 15 min.
+ * Com `professionals` e um profissional de expediente configurado, só sugere dentro do expediente (nunca no almoço);
+ * sem configuração vale a janela antiga 07:00–22:00.
+ */
+export function nextFreeSlot(db: Pick<Db, "appointments" | "timeBlocks"> & { professionals?: Professional[] }, q: { date: string; durationMinutes: number; professionalId?: string; id?: string; after?: string; step?: number }): string | null {
   const step = q.step ?? 15;
   const dur = Math.max(5, q.durationMinutes);
-  let start = Math.max(DAY_START_MIN, q.after ? Math.ceil(toMin(q.after) / step) * step : DAY_START_MIN);
-  for (; start + dur <= DAY_END_MIN; start += step) {
-    const time = fmtMin(start);
-    if (!findConflict(db, { id: q.id, date: q.date, time, durationMinutes: dur, status: "to_confirm", professionalId: q.professionalId })) return time;
+  const pro = q.professionalId ? db.professionals?.find((p) => p.id === q.professionalId) : undefined;
+  const windows = dayWindows(pro?.workingHours, q.date) ?? [{ start: DAY_START_MIN, end: DAY_END_MIN }];
+  const from = q.after ? Math.ceil(toMin(q.after) / step) * step : 0;
+  for (const w of windows) {
+    for (let start = Math.max(Math.ceil(w.start / step) * step, from); start + dur <= w.end; start += step) {
+      const time = fmtMin(start);
+      if (!findConflict(db, { id: q.id, date: q.date, time, durationMinutes: dur, status: "to_confirm", professionalId: q.professionalId })) return time;
+    }
   }
   return null;
 }

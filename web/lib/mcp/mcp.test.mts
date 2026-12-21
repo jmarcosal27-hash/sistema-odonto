@@ -423,6 +423,21 @@ assert.ok(!toolNames.some((n: string) => /token|stripe|assinatura|cobranca|senha
 for (const forbidden of ["mcp_tokens", "mcp_audit_log", "access_grants", "stripe_events", "clinics"]) assert.ok(!(TABLES as readonly string[]).includes(forbidden), forbidden);
 assert.equal(data(await call(tW.token, tool("salvar_profissional", { nome: "Dr. Novo", cor: "#112233" }))).profissional.nome, "Dr. Novo");
 r = await call(tW.token, tool("salvar_profissional", { nome: "DRA. jaciara" })); assert.ok(isErr(r), "nome repetido");
+// WP-06: expediente validado, gravado e respeitado pelo agendamento (mesma regra da tela).
+r = await call(tW.token, tool("salvar_profissional", { nome: "Dra. Expediente", expediente: { "1": [{ start: "12:00", end: "08:00" }] } }));
+assert.ok(isErr(r) && /depois do início/.test(res(r).content[0].text), "expediente invertido é recusado");
+r = await call(tW.token, tool("salvar_profissional", { nome: "Dra. Expediente", expediente: { "9": [] } })); assert.ok(isErr(r), "dia da semana inválido");
+const proH = data(await call(tW.token, tool("salvar_profissional", { nome: "Dra. Expediente", expediente: { "1": [{ start: "08:00", end: "12:00" }, { start: "14:00", end: "18:00" }], "6": [] } }))).profissional;
+assert.ok(proH.expediente["1"].length === 2, "expediente gravado");
+assert.ok(data(await call(tW.token, tool("listar_profissionais", {}))).profissionais.some((p: any) => p.id === proH.id && p.expediente), "listar_profissionais devolve o expediente");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-21", hora: "13:00", profissional_id: proH.id }));
+assert.ok(isErr(r) && /fora do expediente/.test(res(r).content[0].text), "almoço recusado pelo MCP");
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-21", hora: "09:00", profissional_id: proH.id })); assert.ok(!isErr(r), "dentro do expediente");
+d = data(await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-21", hora: "13:00", profissional_id: proH.id, forcar_encaixe: true })));
+assert.equal(d.consulta.encaixe, true, "encaixe consciente fura o expediente");
+data(await call(tW.token, tool("salvar_profissional", { id: proH.id, ativo: false })));
+r = await call(tW.token, tool("marcar_consulta", { paciente_id: P1, data: "2026-12-21", hora: "10:00", profissional_id: proH.id }));
+assert.ok(isErr(r) && /inativo/.test(res(r).content[0].text), "profissional inativo não recebe agenda nova");
 
 // --- funil e prótese
 const opp = data(await call(tW.token, tool("criar_oportunidade", { paciente_id: P1, titulo: "Implante", valor: 5000 }))).oportunidade;

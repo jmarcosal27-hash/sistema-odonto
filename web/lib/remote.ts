@@ -30,6 +30,7 @@ import { batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expecte
 import { normName } from "./convenios-presets";
 import type { BillingBatch, BillingItem, Insurer, InsurerPrice, OdontogramTeeth } from "./types";
 import { MAX_BLOCK_DAYS, canDeleteAppointment, prepareAppointment, toMin } from "./agenda";
+import { normalizeWorkingHours, validateWorkingHours, type WorkingHours } from "./availability";
 import { EXT, MAX_FILE_BYTES, checkFile } from "./files";
 
 export interface Session { userId: string; email: string; clinicId: string; role: "owner" | "dentist" | "receptionist" | "finance"; memberId: string }
@@ -262,7 +263,11 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       status: r.status as Appointment["status"], notes: s(r.notes),
       professionalId: s(r.professional_id), procedures: mapProcedures(r.procedures), label: s(r.label), forced: r.forced ? true : undefined,
     })),
-    professionals: (pros as Row[]).map((r): Professional => ({ id: r.id as string, name: r.name as string, color: r.color as string, active: r.active as boolean })),
+    professionals: (pros as Row[]).map((r): Professional => ({
+      id: r.id as string, name: r.name as string, color: r.color as string, active: r.active as boolean,
+      // Vindo do banco: se estiver malformado (editado por fora), ignora em vez de travar a agenda inteira.
+      ...(r.working_hours && !validateWorkingHours(r.working_hours) ? { workingHours: r.working_hours as WorkingHours } : {}),
+    })),
     cashMovements: (cmov as Row[]).map((r): CashMovement => ({
       id: r.id as string, kind: r.kind as CashMovement["kind"], date: r.occurred_on as string, amountCents: r.amount_cents as number, method: r.method as CashMethod,
       category: r.category as string, description: s(r.description), patientId: s(r.patient_id), professionalId: s(r.professional_id), payoutId: s(r.payout_id),
@@ -568,11 +573,14 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
     },
 
     professionals: {
-      save: (p: { id?: string; name: string; color: string; active: boolean }) => run(async () => {
+      save: (p: { id?: string; name: string; color: string; active: boolean; workingHours?: WorkingHours | null }) => run(async () => {
         const { sb, session } = ctx();
         const name = p.name.trim();
         if (!name) throw new Error("Dê um nome ao profissional.");
-        const row = { name, color: p.color, active: p.active };
+        // working_hours só vai na gravação quando o expediente foi tocado (undefined = não mexe), assim salvar nome/cor
+        // continua funcionando mesmo antes de a migration do expediente ser aplicada.
+        const hours = p.workingHours === undefined ? undefined : normalizeWorkingHours(p.workingHours) ?? null;
+        const row = { name, color: p.color, active: p.active, ...(hours !== undefined ? { working_hours: hours } : {}) };
         if (p.id) {
           const rows = await q(sb.from("professionals").update(row).eq("id", p.id).select("id"));
           if (!rows?.length) throw new Error("Sem permissão para isso. Só o dono da clínica gerencia os profissionais.");

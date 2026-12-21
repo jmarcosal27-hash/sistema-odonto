@@ -8,8 +8,9 @@ import { canAccess } from "@/lib/roles";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO } from "@/lib/format";
 import type { Appointment, Professional, TimeBlock } from "@/lib/types";
 import { NO_PROFESSIONAL, STATUS_LABEL, STATUS_ORDER, fmtMin, layoutLanes, matchesPatient, toMin } from "@/lib/agenda";
-import { DAY_END_H, DAY_START_H, cardBox, gridMinWidth, gridTemplate, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
+import { cardBox, gridMinWidth, gridTemplate, minColumnWidth, neighborSlot } from "@/lib/agenda-layout";
 import { Card, Input, PageSkeleton, Segmented, cx } from "@/components/ui";
+import { unavailableRanges, weeklyGridWindow } from "@/lib/availability";
 import { AgendaAllDay } from "@/components/agenda-all-day";
 import { birthdaysOnDay, holidaysOn, untimedOf, type Holiday } from "@/lib/agenda-day-markers";
 import { AgendaToolbar } from "@/components/agenda-toolbar";
@@ -29,7 +30,6 @@ import { useAction, useToast } from "@/components/toast";
 import { useHotkeys } from "@/lib/hotkeys";
 import { useAppointmentActions } from "@/components/appointment-actions";
 
-const START = DAY_START_H, END = DAY_END_H;
 /** Feriados virão do cadastro (WP-09). Enquanto não houver fonte, nenhum aparece. */
 const HOLIDAYS: Holiday[] = [];
 const KIND = { consultation: "Consulta", return: "Retorno", personal: "Pessoal" };
@@ -41,6 +41,9 @@ interface Col { key: string; name: string; color?: string; mode: "pro" | "all" }
 
 export default function Page() {
   const db = useDb();
+  // Janela da grade: 07–22 (antiga), ampliada se algum expediente configurado passar disso. Fixa para a semana toda.
+  const gridWin = weeklyGridWindow((db?.professionals ?? []).map((p) => p.workingHours));
+  const START = gridWin.start / 60, END = gridWin.end / 60;
   const remote = useRemoteState();
   const run = useAction();
   const actions = useAppointmentActions();
@@ -343,6 +346,10 @@ export default function Page() {
                               </button>
                             );
                           })}
+                          {unavailableRanges(proOf(presetPro(col))?.workingHours, d, START * 60, END * 60).map((r) => (
+                            <div key={`off-${r.start}`} aria-hidden title="Fora do expediente" className="pointer-events-none absolute inset-x-0 z-[5] bg-surface-300/50"
+                              style={{ top: (r.start - START * 60) * ppm, height: (r.end - r.start) * ppm, backgroundImage: HATCH }} />
+                          ))}
                           {colBlocks(d, col).map((b) => (
                             <button key={b.id} type="button" onClick={() => setBlockView(b)} aria-label={`Bloqueado das ${b.startTime} às ${b.endTime}: ${b.reason}${proOf(b.professionalId) ? `, ${proOf(b.professionalId)!.name}` : ", toda a clínica"}`}
                               className="absolute inset-x-0.5 z-10 overflow-hidden rounded-sm border border-border bg-surface-300 px-1 text-left text-[11px] text-ink-muted"

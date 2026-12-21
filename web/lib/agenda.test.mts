@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { agendaPending, canDeleteAppointment, findConflict, hasEnded, needsOutcome, nextFreeSlot } from "./agenda.ts";
+import { agendaPending, canDeleteAppointment, findConflict, hasEnded, needsOutcome, nextFreeSlot, outsideWorkingHours, prepareAppointment } from "./agenda.ts";
 import { findDuplicates, matchesPatientQuery, samePhone, similarNames } from "./patient-match.ts";
 
 const db = (appointments: never[] = [], timeBlocks: never[] = []) => ({ appointments, timeBlocks });
@@ -72,4 +72,57 @@ assert.equal(canDeleteAppointment(undefined), true);
   assert.equal(matchesPatientQuery(ps[0], "529.982"), true);
   assert.equal(matchesPatientQuery(ps[2], "98888"), false);
 }
+
+// ---------- WP-06: expediente, profissional inativo, encaixe ----------
+{
+  const HOURS = { 1: [{ start: "08:00", end: "12:00" }, { start: "14:00", end: "18:00" }], 6: [] };
+  const pros = [
+    { id: "d1", name: "Dra. Ana", color: "#2563eb", active: true, workingHours: HOURS },
+    { id: "d2", name: "Dr. Beto", color: "#16a34a", active: true }, // sem expediente configurado
+    { id: "d3", name: "Dr. Inativo", color: "#4b5563", active: false },
+  ];
+  const MON = "2026-12-21", SAT = "2026-12-26";
+  const base = (o: Record<string, unknown>) => ({ patientId: "p1", kind: "consultation", date: MON, time: "09:00", durationMinutes: 30, status: "to_confirm", professionalId: "d1", ...o }) as never;
+  const full = (appointments: never[] = []) => ({ appointments, timeBlocks: [] as never[], professionals: pros });
+
+  // Dentro do expediente passa; almoço, estouro de fim e dia fechado recusam com mensagem clara.
+  assert.doesNotThrow(() => prepareAppointment(full(), base({})));
+  assert.throws(() => prepareAppointment(full(), base({ time: "13:00" })), /fora do expediente de Dra\. Ana \(08:00–12:00 e 14:00–18:00\)/);
+  assert.throws(() => prepareAppointment(full(), base({ time: "11:30", durationMinutes: 60 })), /fora do expediente/);
+  assert.throws(() => prepareAppointment(full(), base({ date: SAT })), /fechado/);
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ time: "11:30", durationMinutes: 30 })), "termina exatamente às 12:00");
+  // Encaixe consciente fura o expediente; cancelado e sem horário nunca são barrados por expediente.
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ time: "13:00", forced: true })));
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ time: "13:00", status: "cancelled" })));
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ time: undefined })));
+  // Sem expediente configurado (ou sem profissional) nada muda em relação ao comportamento antigo.
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ professionalId: "d2", time: "03:00" })));
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ professionalId: undefined, time: "23:00" })));
+  // Domingo sem chave num expediente que tem outros dias: não configurado, não bloqueia.
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ date: "2026-12-27", time: "03:00" })));
+  // Profissional inexistente continua recusado.
+  assert.throws(() => prepareAppointment(full(), base({ professionalId: "zzz" })), /não encontrado/);
+
+  // Inativo: novo agendamento recusado; quem já estava com ele continua editável; trocar para outro inativo é recusado.
+  assert.throws(() => prepareAppointment(full(), base({ professionalId: "d3" })), /inativo/);
+  const old = ap({ id: "old", date: MON, time: "10:00", professionalId: "d3" });
+  assert.doesNotThrow(() => prepareAppointment(full([old]), base({ id: "old", professionalId: "d3", time: "10:00", notes: "só nota" })), "histórico editável");
+  assert.throws(() => prepareAppointment(full([ap({ id: "o2", date: MON, time: "10:00", professionalId: "d2" })]), base({ id: "o2", professionalId: "d3", time: "10:00" })), /inativo/);
+  assert.doesNotThrow(() => prepareAppointment(full(), base({ professionalId: "d3", status: "cancelled" })), "cancelar não precisa de profissional ativo");
+
+  // Mensagem direta.
+  assert.equal(outsideWorkingHours(pros[0], { date: MON, time: "09:00", durationMinutes: 30, status: "confirmed" }), null);
+  assert.match(outsideWorkingHours(pros[0], { date: MON, time: "13:00", durationMinutes: 30, status: "confirmed" }) ?? "", /13:00 fica fora/);
+  assert.equal(outsideWorkingHours(undefined, { date: MON, time: "13:00", durationMinutes: 30, status: "confirmed" }), null);
+
+  // nextFreeSlot respeita o expediente: nunca sugere 13:00 (almoço), pula para 14:00 quando a manhã está cheia.
+  const manha = [ap({ id: "m1", date: MON, time: "08:00", durationMinutes: 240, professionalId: "d1" })];
+  assert.equal(nextFreeSlot({ appointments: manha, timeBlocks: [], professionals: pros }, { date: MON, durationMinutes: 30, professionalId: "d1" }), "14:00");
+  assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [], professionals: pros }, { date: MON, durationMinutes: 30, professionalId: "d1", after: "12:00" }), "14:00", "a partir do meio-dia, só 14:00");
+  assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [], professionals: pros }, { date: MON, durationMinutes: 60, professionalId: "d1", after: "17:30" }), null, "60 min depois das 17:30 não cabe");
+  assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [], professionals: pros }, { date: SAT, durationMinutes: 30, professionalId: "d1" }), null, "sábado fechado");
+  assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [], professionals: pros }, { date: MON, durationMinutes: 30, professionalId: "d2" }), "07:00", "sem expediente: janela antiga");
+  assert.equal(nextFreeSlot({ appointments: [], timeBlocks: [] }, { date: MON, durationMinutes: 30 }), "07:00", "chamada antiga sem profissionais continua igual");
+}
+
 console.log("agenda: ok");

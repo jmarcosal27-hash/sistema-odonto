@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Appointment, AppointmentProcedure, AppointmentStatus, Professional, TimeBlock } from "../types.ts";
+import { validateWorkingHours, type WorkingHours } from "../availability.ts";
 import { blockDates, canDeleteAppointment, MAX_BLOCK_DAYS, prepareAppointment, STATUS_LABEL, toMin } from "../agenda.ts";
 import type { Row } from "./store.ts";
 import {
@@ -20,7 +21,7 @@ const toAppt = (r: Row): Appointment => ({
   professionalId: str(r.professional_id) ?? undefined, procedures: mapProcs(r.procedures), label: str(r.label) ?? undefined, forced: r.forced ? true : undefined,
 });
 const toBlock = (r: Row): TimeBlock => ({ id: String(r.id), professionalId: str(r.professional_id) ?? undefined, date: String(r.date), startTime: String(r.start_time).slice(0, 5), endTime: String(r.end_time).slice(0, 5), reason: String(r.reason) });
-const toPro = (r: Row): Professional => ({ id: String(r.id), name: String(r.name), color: String(r.color), active: !!r.active });
+const toPro = (r: Row): Professional => ({ id: String(r.id), name: String(r.name), color: String(r.color), active: !!r.active, ...(r.working_hours && !validateWorkingHours(r.working_hours) ? { workingHours: r.working_hours as WorkingHours } : {}) });
 
 /** Dados que as regras de conflito precisam: compromissos e bloqueios do dia e a lista de profissionais da clínica. */
 async function agendaDb(ctx: ToolCtx, dates: string[]) {
@@ -59,7 +60,7 @@ export const AGENDA_TOOLS: Tool[] = [
     name: "listar_profissionais",
     description: "Lista os profissionais (dentistas ou cadeiras) cadastrados na agenda, com id, cor e se estão ativos. Use para obter o profissional_id antes de marcar ou bloquear horários.",
     scope: ["agenda:read", "agenda:write"], input: z.object({}).strict(),
-    async run(_a, ctx) { return { profissionais: (await ctx.db.rows("professionals", { order: [["name", true]], limit: 200 })).map((p) => ({ id: p.id, nome: p.name, cor: p.color, ativo: p.active })) }; },
+    async run(_a, ctx) { return { profissionais: (await ctx.db.rows("professionals", { order: [["name", true]], limit: 200 })).map((p) => ({ id: p.id, nome: p.name, cor: p.color, ativo: p.active, expediente: p.working_hours ?? null })) }; },
   }),
   tool({
     name: "listar_bloqueios",

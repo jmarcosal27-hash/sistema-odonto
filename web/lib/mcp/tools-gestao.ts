@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { plainText } from "../patient-match.ts";
+import { validateWorkingHours } from "../availability.ts";
 import { hasScope } from "./scopes.ts";
 import { ToolError, tool, type Tool, type ToolCtx, confirmar, D_DESTRUTIVA, D_RESPOSTA, uuid, txt, cents, reais, touch, str, num, procId } from "./kit.ts";
 
@@ -123,24 +124,27 @@ export const GESTAO_TOOLS: Tool[] = [
   tool({
     name: "salvar_profissional", write: true, scope: "equipe:write",
     description: "Cadastra (sem id) ou edita (com id) um profissional da agenda (dentista ou cadeira), com nome e cor (#RRGGBB). Nome repetido é recusado. Não cria usuário nem login." + D_RESPOSTA,
-    input: z.object({ id: uuid.optional(), nome: txt(80).optional(), cor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Use #RRGGBB.").optional(), ativo: z.boolean().optional() }).strict(),
+    input: z.object({ id: uuid.optional(), nome: txt(80).optional(), cor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Use #RRGGBB.").optional(), ativo: z.boolean().optional(),
+      expediente: z.record(z.string(), z.array(z.object({ start: z.string(), end: z.string() }).strict())).nullable().optional().describe("Expediente semanal: chaves 0 (domingo) a 6 (sábado), cada uma com períodos {start,end} em HH:mm. Lista vazia = dia fechado; dia sem chave = não configurado; null apaga o expediente.") }).strict(),
     async run(a, ctx) {
       if (a.nome) {
         const dup = (await ctx.db.rows("professionals", { limit: 500 })).find((p) => p.id !== a.id && plainText(String(p.name)) === plainText(a.nome!));
         if (dup) throw new ToolError(`Já existe um profissional com esse nome (id ${dup.id}).`);
       }
       if (a.id) {
-        const patch = Object.fromEntries(Object.entries({ name: a.nome, color: a.cor, active: a.ativo }).filter(([, v]) => v !== undefined));
+        if (a.expediente) { const bad = validateWorkingHours(a.expediente); if (bad) throw new ToolError(bad); }
+        const patch = Object.fromEntries(Object.entries({ name: a.nome, color: a.cor, active: a.ativo, working_hours: a.expediente }).filter(([, v]) => v !== undefined));
         if (!Object.keys(patch).length) throw new ToolError("Informe o que alterar.");
         const rows = await ctx.db.update("professionals", { eq: { id: a.id } }, patch);
         if (!rows.length) throw new ToolError("Profissional não encontrado.");
         touch(ctx, a.id);
-        return { profissional: { id: a.id, nome: rows[0].name, cor: rows[0].color, ativo: rows[0].active } };
+        return { profissional: { id: a.id, nome: rows[0].name, cor: rows[0].color, ativo: rows[0].active, expediente: rows[0].working_hours ?? null } };
       }
       if (!a.nome) throw new ToolError("Informe o nome do profissional.");
-      const [r] = await ctx.db.insert("professionals", { name: a.nome, color: a.cor ?? "#2563eb", active: a.ativo ?? true });
+      if (a.expediente) { const bad = validateWorkingHours(a.expediente); if (bad) throw new ToolError(bad); }
+      const [r] = await ctx.db.insert("professionals", { name: a.nome, color: a.cor ?? "#2563eb", active: a.ativo ?? true, ...(a.expediente ? { working_hours: a.expediente } : {}) });
       touch(ctx, r.id);
-      return { profissional: { id: r.id, nome: r.name, cor: r.color, ativo: r.active } };
+      return { profissional: { id: r.id, nome: r.name, cor: r.color, ativo: r.active, expediente: r.working_hours ?? null } };
     },
   }),
   tool({

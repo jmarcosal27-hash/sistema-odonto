@@ -5,6 +5,8 @@ import { Check, Pencil, Trash2 } from "lucide-react";
 import type { Professional } from "@/lib/types";
 import { PROFESSIONAL_COLORS } from "@/lib/agenda";
 import { api } from "@/lib/store";
+import { validateWorkingHours, type WorkingHours } from "@/lib/availability";
+import { WorkingHoursEditor } from "./working-hours-editor";
 import { Badge, Button, Field, Input, Modal, cx } from "./ui";
 import { useAction, useToast } from "./toast";
 
@@ -16,18 +18,21 @@ export function ProfessionalsDialog({ professionals, onClose }: { professionals:
   const [name, setName] = useState("");
   const [color, setColor] = useState(PROFESSIONAL_COLORS[professionals.length % PROFESSIONAL_COLORS.length]);
   const [active, setActive] = useState(true);
+  const [hours, setHours] = useState<WorkingHours | undefined>(undefined);
+  const [touchedHours, setTouchedHours] = useState(false);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
 
   const edit = (p?: Professional) => {
-    setEditing(p?.id ?? "new"); setName(p?.name ?? ""); setActive(p?.active ?? true); setTried(false);
+    setEditing(p?.id ?? "new"); setName(p?.name ?? ""); setActive(p?.active ?? true); setTried(false); setHours(p?.workingHours); setTouchedHours(false);
     setColor(p?.color ?? PROFESSIONAL_COLORS[professionals.length % PROFESSIONAL_COLORS.length]);
   };
   const save = async () => {
     setTried(true);
-    if (!name.trim()) return;
+    if (!name.trim() || validateWorkingHours(hours)) return;
     try {
-      await api.professionals.save({ id: editing && editing !== "new" ? editing : undefined, name, color, active });
+      // Só manda o expediente se a pessoa mexeu nele: salvar nome/cor não depende da migration do expediente.
+      await api.professionals.save({ id: editing && editing !== "new" ? editing : undefined, name, color, active, ...(touchedHours ? { workingHours: hours ?? null } : {}) });
       toast("Profissional salvo.");
       setEditing(null);
     } catch (e) { toast(e instanceof Error ? e.message : "Não foi possível salvar.", "error"); }
@@ -76,6 +81,7 @@ export function ProfessionalsDialog({ professionals, onClose }: { professionals:
               ))}
             </div>
             <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={active} onChange={(e) => setActive(e.target.checked)} />Ativo (aparece na agenda e no formulário)</label>
+            <WorkingHoursEditor value={hours} onChange={(v) => { setHours(v); setTouchedHours(true); }} />
             <div className="flex gap-2"><Button type="submit">Salvar</Button><Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancelar</Button></div>
           </form>
         )}

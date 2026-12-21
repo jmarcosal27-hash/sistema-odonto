@@ -1,3 +1,5 @@
+import type { WorkingHours } from "./availability";
+
 export type ToothCondition =
   | "healthy" | "erupting" | "decayed" | "failed_restoration" | "fractured"
   | "mobile" | "restored" | "has_endodontics" | "has_prosthesis" | "implant"
@@ -185,6 +187,8 @@ export interface Professional {
   name: string;
   color: string; // #rrggbb
   active: boolean;
+  /** Expediente semanal. Ausente = não configurado (vale o comportamento antigo, sem bloqueio). Ver lib/availability.ts. */
+  workingHours?: WorkingHours;
 }
 
 /** Procedimento previsto no agendamento. Duração e valor entram na soma do agendamento. */

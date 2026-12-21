@@ -16,6 +16,7 @@ import { backfillSales,defaultStages, moveOpportunity, pushEvent, sortedStages, 
 import { BASE_PROCEDURES, DEFAULT_ACTIVE_SPECIALTIES, hasUnanswered } from "./catalog";
 import { addDays, dateBR, todayISO, uid } from "./format";
 import { MAX_BLOCK_DAYS, prepareAppointment, toMin } from "./agenda";
+import { normalizeWorkingHours, type WorkingHours } from "./availability";
 import { checkHofItem } from "./hof";
 import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
 import { checkMovement, checkRule, sameRuleKey } from "./cash";
@@ -466,17 +467,21 @@ const localApi = {
   },
 
   professionals: {
-    async save(p: { id?: string; name: string; color: string; active: boolean }) {
+    async save(p: { id?: string; name: string; color: string; active: boolean; workingHours?: WorkingHours | null }) {
       commit((db) => {
         guard(db);
         const name = p.name.trim();
+        // undefined = não mexe no expediente; null ou vazio = volta a "não configurado"
+        const hours = p.workingHours === undefined ? undefined : normalizeWorkingHours(p.workingHours) ?? null;
         if (!name || name.length > 80) throw new Error("O nome do profissional precisa ter de 1 a 80 caracteres.");
         if (!/^#[0-9a-fA-F]{6}$/.test(p.color)) throw new Error("Escolha uma cor para o profissional.");
         if (db.professionals.some((x) => x.id !== p.id && x.name.toLowerCase() === name.toLowerCase())) throw new Error("Já existe um profissional com esse nome.");
         const existing = p.id ? db.professionals.find((x) => x.id === p.id) : undefined;
         if (p.id && !existing) throw new Error("Profissional não encontrado.");
-        if (existing) Object.assign(existing, { name, color: p.color, active: p.active });
-        else db.professionals.push({ id: uid(), name, color: p.color, active: p.active } satisfies Professional);
+        if (existing) {
+          Object.assign(existing, { name, color: p.color, active: p.active });
+          if (hours === null) delete existing.workingHours; else if (hours) existing.workingHours = hours;
+        } else db.professionals.push({ id: uid(), name, color: p.color, active: p.active, ...(hours ? { workingHours: hours } : {}) } satisfies Professional);
       });
     },
     /** Os agendamentos do profissional ficam, só sem profissional; os bloqueios dele saem junto. */
