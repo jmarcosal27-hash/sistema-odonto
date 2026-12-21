@@ -1,0 +1,43 @@
+feature,area,priority,original,clone,notes
+Agenda semana,agenda,must,sim (mockup),sim,SmillicOS tem Dia e Semana
+Agenda por profissional (colunas),agenda,must,nao visto,sim,vantagem do SmillicOS
+Cor por profissional,agenda,should,nao visto,sim,
+Bloqueio de horario,agenda,must,sim (mockup),sim,
+Horario fechado hachurado (fim de semana),agenda,should,sim (mockup),parcial,SmillicOS hachura so bloqueios
+Mini-calendario,agenda,must,sim (mockup),sim,
+Filtro por status,agenda,should,sim (mockup),nao,
+Filtro por profissional,agenda,should,sim (mockup),sim,checkbox lateral
+Filtro por paciente,agenda,could,sim (mockup),parcial,busca por nome/telefone
+Filtro por convenio,agenda,should,sim (mockup),nao,SmillicOS tem modulo Convenios
+Filtro por procedimento,agenda,should,sim (mockup),nao,
+Limpar filtros,agenda,should,sim (mockup),nao,
+Lista de espera no cabecalho,agenda,should,sim (mockup),parcial,existe como aba Espera
+Botao flutuante novo agendamento,agenda,could,sim (mockup),parcial,botao Adicionar + atalho N + clique na grade
+Contador de sessao no cartao (Sessao 2 de 4),agenda,should,sim (mockup),nao,util em ortodontia e implante
+Marca de aniversariante no dia,agenda,could,sim (mockup),nao,
+Status em menu rapido no cartao,agenda,must,nao visto,sim,7 estados
+Encaixe,agenda,should,nao visto,sim,
+Intervalo 30/60 min,agenda,could,nao visto,sim,
+Linha da hora atual,agenda,should,nao visto,sim,cor vermelha conflita com DESIGN.md
+Busca de agendamento,agenda,should,sim (barra superior),sim,
+Confirmacao automatica por WhatsApp,agenda,must,sim,nao,exige API oficial da Meta
+Agendamento online (site do paciente),agenda,should,sim (CliniSite),nao,
+IA atende e marca no WhatsApp (Anna),agenda,could,sim,nao,skip: custo e contrato
+Agendar por voz,agenda,could,sim,nao,skip
+Odontograma,clinico,must,sim,sim,
+Prontuario,clinico,must,sim,sim,
+Anamnese e fichas,clinico,must,sim,sim,
+Prescricao digital (Memed),clinico,should,sim,parcial,SmillicOS tem receitas e atestados; sem Memed
+Transcricao de consulta por IA,clinico,could,sim,nao,
+Teleconsulta,clinico,could,sim,nao,
+Termos e contratos com assinatura digital,clinico,should,sim,parcial,SmillicOS tem documentos
+Financeiro e fluxo de caixa,gestao,must,sim,sim,
+Comissoes e repasse,gestao,should,sim,nao verificado,
+Estoque com lote e validade,gestao,should,sim,nao,
+Nota fiscal,gestao,could,sim,nao,skip: integracao licenciada
+Cobranca integrada (maquininha, Pix, link),gestao,should,sim (CliniPago),parcial,SmillicOS tem Stripe e Caixa
+CRM e funil de vendas,vendas,should,sim,parcial,SmillicOS tem Vendas e Orcamentos
+Central de WhatsApp da equipe,vendas,could,sim,nao,skip
+Site da clinica com agendamento,vendas,could,sim,nao,
+Central de ajuda no app,suporte,should,sim,sim,Como funciona + modal de ajuda
+Migracao de outro sistema pela equipe,suporte,could,sim,nao,

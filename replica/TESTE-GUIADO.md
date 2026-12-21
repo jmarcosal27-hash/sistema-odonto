@@ -15,12 +15,12 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 | # | Faça | Esperado |
 |---|---|---|
 | 1.1 | Abra `/agenda` | A grade ocupa a largura toda e a altura útil; sem rolagem dupla; barra única com Dia / Semana / Mês / Programação, Bloquear, Adicionar e "Mais". |
-| 1.2 | Passe o mouse num cartão | Mostra o nome do paciente primeiro e detalhes (comanda) ao passar o mouse. Barra lateral colorida = profissional; fundo = situação. |
+| 1.2 | Passe o mouse num cartão | Mostra o nome do paciente primeiro; detalhes completos no tooltip ao passar o mouse. O ícone da **comanda** só aparece (ao passar o mouse) em consultas **Em atendimento** ou **Atendido** com procedimentos. Barra lateral colorida = profissional; fundo = situação. |
 | 1.3 | Passe o mouse num horário vazio | Aparece "+ Adicionar às HH:mm". Clique: o formulário abre com aquele dia/hora. |
 | 1.4 | Clique em "Mais" | Menu: Novo agendamento, Bloquear horário, Novo lembrete, Novo evento, Novo atendimento, Nova oportunidade de venda, Lista de espera. Esc fecha e devolve o foco. |
 | 1.5 | No painel lateral, abra "Configurações da agenda" | Largura, intervalo e cores. Mude e recarregue: continua como você deixou. |
 | 1.6 | Dia com aniversariante ou compromisso sem horário | Faixa no topo da coluna ("+N no dia" expande). Sem nada, a faixa não ocupa altura. |
-| 1.7 | Reduza a janela para ~390 px | Nada cortado; botões com tamanho de toque. |
+| 1.7 | F12 → ícone de celular (modo dispositivo) → 390 px. **Não** estreite a janela do Chrome: ele tem largura mínima de ~500 px e parece cortar | Nada cortado nem rolagem lateral (conferido com 390 e 360 px); botões com tamanho de toque. |
 
 ## 2. Expediente, salas, feriados (WP-06, 07, 09)
 
@@ -39,7 +39,7 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 |---|---|---|
 | 3.1 | Novo agendamento → aba "Mais" → escolha uma cor | O cartão fica com essa cor de fundo. |
 | 3.2 | Marque "Sessão 2 de 4" | O cartão mostra "Sessão 2 de 4". Sessão 5 de 4 é recusada. |
-| 3.3 | Crie uma série semanal de 4 | As 4 datas aparecem. Se uma tiver conflito, **nada** é salvo e o texto mostra qual data. |
+| 3.3 | Crie uma série semanal de 4 | As 4 datas aparecem. Se uma tiver conflito, **nada** é salvo e a mensagem começa com a data do conflito (ex.: "28/12/2026: ..."). |
 
 ## 4. Visões, URL e filtros (WP-10, 11)
 
@@ -72,7 +72,7 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 | 6.1 | Abra um agendamento de hoje → aba Situação → "Aguardando" → Salvar | Situação muda. |
 | 6.2 | Aba **Chamada** | Paciente na lista. Escolha "Primeiro nome + inicial" e clique em Chamar. |
 | 6.3 | Pré-visualização embaixo | Mostra "Maria S." grande, e a sala/profissional. **Sem** telefone, CPF ou procedimento. |
-| 6.4 | "Abrir painel da TV" (nova aba), depois Chamar outro | A aba do painel atualiza sozinha em poucos segundos. |
+| 6.4 | "Abrir painel da TV" (nova aba), depois Chamar outro | A aba do painel é tela cheia, **sem menu do sistema**, e atualiza sozinha em poucos segundos. |
 | 6.5 | "Só senha" | Mostra "Senha A00X", sem nome. |
 | 6.6 | Confira a situação do paciente | **Não** mudou ao chamar. |
 | 6.7 | Limpar chamadas | Painel volta a "Aguardando chamadas". |
@@ -81,7 +81,7 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 
 | # | Faça | Esperado |
 |---|---|---|
-| 7.1 | Aba **Relatório** | Cartões: Agendamentos, Atendidos, Faltas, Cancelamentos, Taxa de faltas, Ocupação, Horário livre, Remarcações. A tabela explica cada regra. |
+| 7.1 | Aba **Relatório** | 8 cartões: Agendamentos, Atendidos, Faltas, Cancelamentos, Taxa de faltas, Ocupação, Horário livre, Remarcações. A tabela explica cada regra. |
 | 7.2 | Período que começa antes de hoje | Remarcações: **indisponível** (o registro só começa quando o app é aberto pela primeira vez nesta versão). |
 | 7.3 | Remarque uma consulta duas vezes (mude o dia, salve, mude de novo) | Com período a partir de hoje, Remarcações = **2**. |
 | 7.4 | Cancele uma consulta | Cancelamentos +1; **não** conta como remarcação. |
@@ -94,8 +94,9 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 |---|---|---|
 | 8.1 | Menu Clínico → **Estoque** | Tela vazia com "Novo material". |
 | 8.2 | Novo material "Luva M", unidade "un", mínimo 100 | Aparece com saldo 0 e alerta de estoque baixo. |
+| 8.2b | Observe o texto de saldo | "Saldo utilizável": lote vencido **não** entra no total e aparece como "+N vencido, não usar". |
 | 8.3 | Entrada de lote: código A1, validade amanhã, quantidade 40 | Saldo 40. Selo "Vence em 1 d" e alerta "A vencer". |
-| 8.4 | Movimentar lote → Saída de 50 | Erro "Saldo insuficiente: o lote tem 40.". |
+| 8.4 | Movimentar lote → Saída de 50 | Erro "Saldo insuficiente: o lote tem 40." e o diálogo **continua aberto** para corrigir. |
 | 8.5 | Saída de 15 | Saldo 25. |
 | 8.6 | Ajuste sem justificativa | Erro pedindo justificativa. Com justificativa, ajusta. |
 | 8.7 | Segundo lote B2 com validade longe | "Usar primeiro: lote A1" (vence antes). |
@@ -105,7 +106,7 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 ## 9. O que NÃO deve existir ainda (confirme que está ausente)
 
 - Página pública de agendamento online: não existe (`/agendar/...` dá 404). Só a regra está no código.
-- Envio de confirmação por WhatsApp: não existe (só base simulada, sem tela).
+- Envio automático de confirmação por WhatsApp: não existe (só base simulada, sem tela). Atenção: a aba **Confirmar** (`/agenda/confirmar`) já tinha, desde antes, o botão manual que abre o WhatsApp; isso não é novidade nem automação.
 - Pareamento da TV em outro aparelho: não existe.
 
 ## 10. Testes automáticos e build (no terminal, em `web`)

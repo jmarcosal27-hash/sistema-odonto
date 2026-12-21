@@ -119,7 +119,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
     if (!a.time && a.status !== "cancelled" && !(await ask({ title: "Sem horário definido", body: `Este compromisso ficará "a definir" e não aparece na grade da agenda até ter horário.${suggestion ? ` O próximo horário livre é ${suggestion}.` : ""}`, confirmLabel: "Salvar sem horário", cancelLabel: "Voltar e definir" }))) { setTab("dados"); return; }
     if (rows.some((r) => r.name.trim() && !(Number(r.minutes) >= 1))) return fail("dados", "Informe a duração de cada procedimento (em minutos).");
     if (repeat && !editing && (!(Number(times) >= 2) || Number(times) > MAX_REPEAT)) return fail("mais", `Repita de 2 a ${MAX_REPEAT} vezes.`);
-    if (conflicts.length && !a.forced) return setError(`${conflicts[0].text}${conflicts.length > 1 ? ` (e mais ${plural(conflicts.length - 1, "data", "datas")} da série)` : ""} Marque "Forçar encaixe" para marcar mesmo assim.`);
+    if (conflicts.length && !a.forced) return setError(`${dates.length > 1 ? `${dateBR(conflicts[0].date)}: ` : ""}${conflicts[0].text}${conflicts.length > 1 ? ` (e mais ${plural(conflicts.length - 1, "data", "datas")} da série)` : ""} Marque "Forçar encaixe" para marcar mesmo assim.`);
     const base = { ...(a as Appointment), patientId: personal ? undefined : a.patientId, professionalId: a.professionalId || undefined, roomId: a.roomId || undefined,
       procedures: procs.length ? procs : undefined, durationMinutes: duration, label: a.label?.trim() || undefined, forced: a.forced || undefined };
     let saved = 0;
@@ -285,7 +285,7 @@ export function AppointmentForm({ open, onClose, preset, editing }: {
           ))}
           {(conflicts.length > 0 || a.forced) && (
             <div role="status" className="space-y-2 rounded-md border-2 border-warning bg-warning-soft p-3 text-sm">
-              {conflicts.length > 0 && <p className="flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{conflicts[0].text}{conflicts.length > 1 && ` Mais ${plural(conflicts.length - 1, "data", "datas")} da série também ${conflicts.length - 1 === 1 ? "bate" : "batem"}.`}</p>}
+              {conflicts.length > 0 && <p className="flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{dates.length > 1 && `${dateBR(conflicts[0].date)}: `}{conflicts[0].text}{conflicts.length > 1 && ` Mais ${plural(conflicts.length - 1, "data", "datas")} da série também ${conflicts.length - 1 === 1 ? "bate" : "batem"}.`}</p>}
               {conflicts.length > 0 && suggestion && suggestion !== a.time && <button type="button" onClick={() => set({ time: suggestion })} className="min-h-9 rounded-md px-1 font-semibold text-brand hover:underline">Usar {suggestion} (próximo livre{a.professionalId ? " deste profissional" : ""})</button>}
               <label className="flex min-h-10 items-center gap-2 font-medium"><input type="checkbox" className="size-5" checked={!!a.forced} onChange={(e) => set({ forced: e.target.checked })} />Forçar encaixe (marcar mesmo assim)</label>
             </div>

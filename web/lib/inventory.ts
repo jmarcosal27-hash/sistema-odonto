@@ -11,7 +11,9 @@ export const MAX_QTY = 1_000_000;
 const isQty = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && Math.abs(n) <= MAX_QTY;
 
 export const lotBalance = (moves: Movement[], lotId: string) => moves.reduce((s, m) => (m.lotId === lotId ? s + m.qty : s), 0);
-export const productBalance = (lots: Lot[], moves: Movement[], productId: string) => lots.filter((l) => l.productId === productId).reduce((s, l) => s + lotBalance(moves, l.id), 0);
+/** Saldo do produto. Com `today`, só conta lote utilizável (vencido fica de fora); sem `today`, conta tudo. */
+export const productBalance = (lots: Lot[], moves: Movement[], productId: string, today?: string) => lots.filter((l) => l.productId === productId && !(today && isExpiredLot(l, today))).reduce((s, l) => s + lotBalance(moves, l.id), 0);
+const isExpiredLot = (lot: Pick<Lot, "expiresOn">, today: string) => !!lot.expiresOn && lot.expiresOn < today;
 
 /** Vencido = a validade já passou (o próprio dia da validade ainda vale). Sem validade nunca vence. */
 export const isExpired = (lot: Pick<Lot, "expiresOn">, today: string) => !!lot.expiresOn && lot.expiresOn < today;
@@ -43,7 +45,7 @@ export type Alert = { kind: "low" | "expired" | "expiring"; productId: string; l
 export function alerts(products: Product[], lots: Lot[], moves: Movement[], today: string, warnDays = 30): Alert[] {
   const out: Alert[] = [];
   for (const p of products.filter((x) => x.active)) {
-    const bal = productBalance(lots, moves, p.id);
+    const bal = productBalance(lots, moves, p.id, today);
     if (bal < p.minStock) out.push({ kind: "low", productId: p.id, text: `${p.name}: ${bal} ${p.unit} (mínimo ${p.minStock})` });
     for (const l of lots.filter((x) => x.productId === p.id)) {
       const b = lotBalance(moves, l.id);

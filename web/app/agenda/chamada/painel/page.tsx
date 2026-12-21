@@ -6,5 +6,5 @@ import { useCalls } from "@/lib/use-calls";
 /** Aba para abrir na TV. Mostra somente as chamadas públicas; não lista pacientes. */
 export default function Page() {
   const { calls } = useCalls();
-  return <CallDisplay calls={calls} />;
+  return <main className="grid min-h-screen bg-ink p-4"><CallDisplay calls={calls} /></main>;
 }

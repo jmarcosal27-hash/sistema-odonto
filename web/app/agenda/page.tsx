@@ -313,7 +313,7 @@ export default function Page() {
         onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
-      <div className={cx("grid gap-3", side && "xl:grid-cols-[232px_1fr]")}>
+      <div className={cx("grid grid-cols-[minmax(0,1fr)] gap-3", side && "xl:grid-cols-[232px_minmax(0,1fr)]")}>
         <div className={cx("space-y-3 xl:max-h-[calc(100dvh-9.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
           <AgendaMiniCalendar month={month} day={day} count={(d) => everyone(d).length} onSelect={setDay} onShift={shiftMonth} />
           <button type="button" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}

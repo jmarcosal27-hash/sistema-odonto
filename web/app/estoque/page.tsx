@@ -31,12 +31,13 @@ export default function Page() {
       )}
       {db.inventoryProducts.length === 0 ? <Card><Empty title="Nenhum material cadastrado" body="Cadastre um material, depois registre a entrada por lote com validade." /></Card> : db.inventoryProducts.map((p) => {
         const lots = db.inventoryLots.filter((l) => l.productId === p.id);
-        const bal = productBalance(db.inventoryLots, db.inventoryMovements, p.id);
+        const bal = productBalance(db.inventoryLots, db.inventoryMovements, p.id, today);
+        const expiredQty = productBalance(db.inventoryLots, db.inventoryMovements, p.id) - bal;
         const next = suggestLot(db.inventoryLots, db.inventoryMovements, p.id, today);
         return (
           <Card key={p.id} className="space-y-2 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><h2 className="font-semibold">{p.name}{!p.active && <span className="ml-2 text-xs font-normal text-ink-muted">(inativo)</span>}</h2><p className="text-sm text-ink-muted">Saldo: <strong className="tabular-nums text-ink">{bal}</strong> {p.unit} · mínimo {p.minStock}{next ? ` · usar primeiro: lote ${next.code}` : ""}</p></div>
+              <div><h2 className="font-semibold">{p.name}{!p.active && <span className="ml-2 text-xs font-normal text-ink-muted">(inativo)</span>}</h2><p className="text-sm text-ink-muted">Saldo utilizável: <strong className="tabular-nums text-ink">{bal}</strong> {p.unit}{expiredQty > 0 ? ` (+${expiredQty} vencido, não usar)` : ""} · mínimo {p.minStock}{next ? ` · usar primeiro: lote ${next.code}` : ""}</p></div>
               <span className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setDlg({ t: "product", p })}>Editar</Button><Button size="sm" onClick={() => setDlg({ t: "lot", productId: p.id })}>Entrada de lote</Button></span>
             </div>
             {lots.length > 0 && (
@@ -67,7 +68,7 @@ const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 function ProductDialog({ p, onClose, run }: { p?: Product; onClose: () => void; run: Run }) {
   const [name, setName] = useState(p?.name ?? ""); const [unit, setUnit] = useState(p?.unit ?? "un"); const [min, setMin] = useState(String(p?.minStock ?? 0)); const [active, setActive] = useState(p?.active ?? true);
   return (
-    <Modal open onClose={onClose} title={p ? "Editar material" : "Novo material"} footer={<><span /><span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { await run(() => api.inventory.saveProduct({ id: p?.id, name, unit, minStock: num(min), active }), "Material salvo."); onClose(); }}>Salvar</Button></span></>}>
+    <Modal open onClose={onClose} title={p ? "Editar material" : "Novo material"} footer={<><span /><span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { if (await run(async () => { await api.inventory.saveProduct({ id: p?.id, name, unit, minStock: num(min), active }); return true; }, "Material salvo.")) onClose(); }}>Salvar</Button></span></>}>
       <div className="space-y-3">
         <Field label="Nome">{(id) => <Input id={id} autoFocus value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         <Field label="Unidade" hint="Menor unidade que você conta: un, tubete, caixa…">{(id, d) => <Input id={id} aria-describedby={d} value={unit} onChange={(e) => setUnit(e.target.value)} />}</Field>
@@ -81,7 +82,7 @@ function ProductDialog({ p, onClose, run }: { p?: Product; onClose: () => void; 
 function LotDialog({ productId, onClose, run }: { productId: string; onClose: () => void; run: Run }) {
   const [code, setCode] = useState(""); const [exp, setExp] = useState(""); const [qty, setQty] = useState("");
   return (
-    <Modal open onClose={onClose} title="Entrada de lote" footer={<><span /><span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { await run(() => api.inventory.addLot({ productId, code, expiresOn: exp || undefined, qty: num(qty) }), "Lote registrado."); onClose(); }}>Registrar entrada</Button></span></>}>
+    <Modal open onClose={onClose} title="Entrada de lote" footer={<><span /><span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { if (await run(async () => { await api.inventory.addLot({ productId, code, expiresOn: exp || undefined, qty: num(qty) }); return true; }, "Lote registrado.")) onClose(); }}>Registrar entrada</Button></span></>}>
       <div className="space-y-3">
         <Field label="Código do lote">{(id) => <Input id={id} autoFocus value={code} onChange={(e) => setCode(e.target.value)} />}</Field>
         <Field label="Validade (opcional)">{(id) => <Input id={id} type="date" value={exp} onChange={(e) => setExp(e.target.value)} />}</Field>
@@ -99,7 +100,7 @@ function MoveDialog({ lotId, onClose, run }: { lotId: string; onClose: () => voi
   // O sinal é pelo tipo: entrada +, saída −; no ajuste a pessoa escolhe. Quantidade digitada é sempre positiva.
   const signed = kind === "in" ? n : kind === "out" ? -n : sign === "-" ? -n : n;
   return (
-    <Modal open onClose={onClose} title={`Movimentar lote ${lot.code}`} subtitle={`Saldo atual: ${lotBalance(db.inventoryMovements, lot.id)}`} footer={<><span /><span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { await run(() => api.inventory.move({ lotId, kind, qty: signed, reason }), "Movimentação registrada."); onClose(); }}>Registrar</Button></span></>}>
+    <Modal open onClose={onClose} title={`Movimentar lote ${lot.code}`} subtitle={`Saldo atual: ${lotBalance(db.inventoryMovements, lot.id)}`} footer={<><span /><span className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={async () => { if (await run(async () => { await api.inventory.move({ lotId, kind, qty: signed, reason }); return true; }, "Movimentação registrada.")) onClose(); }}>Registrar</Button></span></>}>
       <div className="space-y-3">
         <Segmented label="Tipo" value={kind} onChange={setKind} options={(Object.keys(KIND) as (keyof typeof KIND)[]).map((k) => ({ value: k, label: KIND[k] }))} />
         {kind === "adjust" && <Segmented label="Sentido do ajuste" value={sign} onChange={setSign} options={[{ value: "-", label: "Tirar do saldo" }, { value: "+", label: "Somar ao saldo" }]} />}

@@ -16,6 +16,8 @@ const M: Movement[] = [mv("1", "l1", "in", 40), mv("2", "l2", "in", 100), mv("3"
 assert.equal(lotBalance(M, "l2"), 70);
 assert.equal(productBalance(L, M, "p1"), 110);
 assert.equal(productBalance(L, M, "p2"), 25);
+assert.equal(productBalance(L, M, "p2", today), 20, "com a data, lote vencido (5) fica de fora");
+assert.equal(productBalance(L, M, "p1", today), 110, "validade do próprio dia ainda conta");
 assert.equal(productBalance(L, M, "nada"), 0);
 
 // Validade: o próprio dia ainda vale; amanhã de manhã vence; sem validade nunca.

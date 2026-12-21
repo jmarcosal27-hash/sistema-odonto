@@ -44,7 +44,7 @@ export default function Page() {
       {r && (
         <Card className="p-4">
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {rows.slice(0, 7).map(([k, v]) => <div key={k} className="rounded-md border border-border p-3"><dt className="text-xs text-ink-muted">{k}</dt><dd className="text-2xl font-semibold tabular-nums">{v}</dd></div>)}
+            {rows.map(([k, v]) => <div key={k} className="rounded-md border border-border p-3"><dt className="text-xs text-ink-muted">{k}</dt><dd className="text-2xl font-semibold tabular-nums">{v}</dd></div>)}
           </dl>
           <table className="mt-4 w-full text-sm">
             <caption className="mb-1 text-left text-xs text-ink-muted">Como cada número é calculado ({r.days} {r.days === 1 ? "dia" : "dias"})</caption>
