@@ -44,6 +44,18 @@ Ordem sugerida agora: revisar tudo isto → aplicar e testar as migrations em ba
 - **Continuam pendentes (menores):** vincular a sessão ao item do plano na tela, editar "só esta ocorrência" de uma série, MCP para lembretes/filtros, fuso da clínica.
 - Roteiro de teste: `replica/TESTE-GUIADO.md`.
 
+## Rodada Impeccable (crítica de design da /agenda)
+
+Crítica salva em `web/.impeccable/critique/` (22/36, 30 achados, nenhum P0). Corrigido, um commit por pacote:
+
+- `7cdbc62` pacote P1: contraste no tema escuro (F7) e dos dias do mini-calendário, estado vazio com orientação (F1), alvos de 44 px em toque (F4), uma data só no Dia em tela larga (F2).
+- `dae4779` avançar situação em um toque na grade e na Programação + Desfazer em toda mudança de situação (F6, F13).
+- `0eae85f` celular: seletor de data nativo, busca à mão, Bloquear só ícone (F5, F26, F28).
+- `dc33041` faixa "agora na clínica" no Dia de hoje (F21), regra em `lib/agenda-now.ts` com teste.
+- `9efc2a5` menu Mais sem itens repetidos, banner mais curto no celular (F23, F16).
+
+Não feito: barra em duas faixas (F3), mover o banner de onboarding, cartão cancelado visível, atalhos de visão, ordem de Tab da grade (F19), agrupar por sala. A faixa "agora" só foi validada pelo teste unitário, não visualmente com dados de hoje. O `npm run build` passou depois destas mudanças.
+
 ## Decisões que eu tomei (as 8 perguntas abertas do Codex, respostas recomendadas)
 
 1. **Cor do cartão:** fundo pela situação + barra lateral do profissional; a cor manual (WP-08) substitui só o fundo; o ícone de situação continua. ✔ feito.
