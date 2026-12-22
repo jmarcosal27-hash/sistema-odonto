@@ -10,6 +10,7 @@ import { TeamCard } from "@/components/team-card";
 import { OnboardingProgress } from "@/components/onboarding-progress";
 import { MessageTemplatesCard } from "@/components/message-templates-card";
 import { McpCard } from "@/components/mcp-card";
+import { ConfirmationSettings } from "@/components/confirmation-settings";
 import { OnlineBookingSettings } from "@/components/online-booking-settings";
 import type { Profile } from "@/lib/types";
 import { maskCpf } from "@/lib/format";
@@ -92,6 +93,7 @@ export default function Page() {
       <TeamCard />
 
       <MessageTemplatesCard />
+      <ConfirmationSettings />
       <OnlineBookingSettings />
       <McpCard />
 

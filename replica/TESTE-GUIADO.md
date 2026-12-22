@@ -135,7 +135,7 @@ npm run build           # "Compiled successfully"
 
 ## 11. Nuvem (só depois, em banco de TESTE)
 
-As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002` → `20261225000001` (TV) → `20261226000001` (agendamento online). Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
+As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002` → `20261225000001` (TV) → `20261226000001` (agendamento online) → `20261227000001` (confirmações; antes rode `web/supabase/tests/agenda_confirmacoes.sql`). Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
 
 Pareamento da TV (depois da migration `20261225000001`, em banco de TESTE; antes rode `web/supabase/tests/tv_pareamento.sql`):
 1. Num segundo aparelho (ou aba anônima), abra `/painel-tv` sem entrar na conta: deve mostrar um código `ABCD-EFGH` grande.
@@ -152,6 +152,8 @@ Agendamento online (depois da migration `20261226000001`, em banco de TESTE; ant
 4. Reenvie (F5 não reenvia o mesmo pedido): o horário não duplica. Abra o mesmo horário em duas abas e envie nas duas: uma recebe "acabou de ser ocupado".
 5. Desligue em Ajustes: a página passa a dizer que não recebe pedidos. Com o acesso da clínica vencido, o mesmo.
 6. Confira que a página pública nunca mostra nome de paciente, motivo de bloqueio ou dentista não marcado.
+
+Confirmação automática (simulada, já visível na demonstração): em Ajustes, o cartão "Confirmação automática (simulação)" diz "Nada é enviado" e mostra 3 contagens. Abra um paciente, ligue "Autorizou confirmação por mensagem" e volte: com telefone e consulta a confirmar nos próximos dias, a contagem "seriam programadas" sobe e a de "falta de autorização" desce.
 
 ## Relatando problemas
 

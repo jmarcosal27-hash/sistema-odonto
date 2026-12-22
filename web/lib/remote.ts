@@ -243,7 +243,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       id: r.id as string, fullName: r.full_name as string, birthDate: s(r.birth_date), sex: (r.sex as Patient["sex"]) ?? undefined,
       cpf: s(r.cpf), phone: s(r.phone), email: s(r.email), address: (r.address as Patient["address"]) ?? undefined,
       guardian: (r.guardian as Patient["guardian"]) ?? undefined, referralSource: s(r.referral_source), notes: s(r.notes),
-      recallEnabled: r.recall_enabled as boolean, insurerId: s(r.insurer_id), insuranceCard: s(r.insurance_card), insuranceValidUntil: s(r.insurance_valid_until), archived: !!r.archived_at || undefined, lastVisitAt: s(r.last_visit_at), createdAt: r.created_at as string,
+      recallEnabled: r.recall_enabled as boolean, contactAllowed: typeof r.contact_allowed === "boolean" ? r.contact_allowed : undefined, insurerId: s(r.insurer_id), insuranceCard: s(r.insurance_card), insuranceValidUntil: s(r.insurance_valid_until), archived: !!r.archived_at || undefined, lastVisitAt: s(r.last_visit_at), createdAt: r.created_at as string,
     })),
     events: (events as Row[]).map((r): PatientEvent => ({ id: r.id as string, patientId: r.patient_id as string, kind: r.kind as PatientEvent["kind"], label: r.label as string, createdAt: r.created_at as string, appointmentId: s(r.appointment_id) })),
     customProcedures: (custom as Row[]).map((r): Procedure => ({ id: r.id as string, specialtyId: r.specialty_id as string, group: "Meus procedimentos", name: r.name as string, custom: true })),
@@ -458,7 +458,7 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
   const patientRow = (p: Partial<Patient>) => {
     const out: Row = {};
     const map: [keyof Patient, string][] = [["fullName", "full_name"], ["birthDate", "birth_date"], ["sex", "sex"], ["cpf", "cpf"], ["phone", "phone"],
-      ["email", "email"], ["address", "address"], ["guardian", "guardian"], ["referralSource", "referral_source"], ["notes", "notes"], ["recallEnabled", "recall_enabled"],
+      ["email", "email"], ["address", "address"], ["guardian", "guardian"], ["referralSource", "referral_source"], ["notes", "notes"], ["recallEnabled", "recall_enabled"], ["contactAllowed", "contact_allowed"],
       ["insurerId", "insurer_id"], ["insuranceCard", "insurance_card"], ["insuranceValidUntil", "insurance_valid_until"]];
     for (const [k, col] of map) if (k in p) out[col] = p[k] ?? null;
     return out;

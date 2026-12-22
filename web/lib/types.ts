@@ -32,6 +32,8 @@ export interface Patient {
   referralSource?: string;
   notes?: string;
   recallEnabled: boolean;
+  /** Autorizou receber confirmação por mensagem. Ausente = ninguém perguntou = não autorizado (nada é programado). */
+  contactAllowed?: boolean;
   /** Convênio do paciente (vazio = particular), número da carteirinha e validade. */
   insurerId?: string;
   insuranceCard?: string;

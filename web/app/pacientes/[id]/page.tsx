@@ -206,6 +206,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           </Card>
           <Card>
             <Toggle checked={p.recallEnabled} onChange={(v) => api.patients.update(p.id, { recallEnabled: v })} label="Lembrar de chamar de volta" hint="Aparece em Agenda › Retornos quando chegar a hora de voltar." />
+            <Toggle checked={p.contactAllowed === true} onChange={(v) => api.patients.update(p.id, { contactAllowed: v })} label="Autorizou confirmação por mensagem" hint="Sem isso, a confirmação automática nunca é programada para este paciente." />
           </Card>
         </aside>
       </div>
