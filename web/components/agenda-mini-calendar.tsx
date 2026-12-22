@@ -40,7 +40,7 @@ export function AgendaMiniCalendar({ month, day, count, onSelect, onShift }: {
           return (
             <button key={d} type="button" onClick={() => onSelect(d)} aria-label={`${dateLong(d)}${n ? `, ${plural(n, "compromisso", "compromissos")}` : ""}`} aria-pressed={d === day}
               className={cx("relative grid h-7 place-items-center rounded-full text-xs",
-                d.slice(0, 7) !== month && "text-ink-muted/60",
+                d.slice(0, 7) !== month && "text-ink-muted",
                 d === day ? "bg-brand font-bold text-on-brand" : d === today ? "font-bold ring-1 ring-brand" : "hover:bg-surface-300")}>
               {Number(d.slice(8))}
               {n > 0 && d !== day && <span aria-hidden className="absolute bottom-0.5 size-1 rounded-full bg-brand" />}

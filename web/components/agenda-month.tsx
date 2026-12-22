@@ -35,9 +35,9 @@ export function AgendaMonth({ date, appts, nameOf, markers, onOpenDay }: {
               return (
                 <button key={c.date} type="button" role="gridcell" onClick={() => onOpenDay(c.date)}
                   aria-label={`${c.date.split("-").reverse().join("/")}, ${count === 0 ? "sem compromissos" : count === 1 ? "1 compromisso" : `${count} compromissos`}${extra.length ? `, ${extra.join(", ")}` : ""}`}
-                  className={cx("flex min-h-24 flex-col items-stretch gap-0.5 bg-surface-200 p-1 text-left hover:bg-brand-soft focus-visible:bg-brand-soft", !c.inMonth && "opacity-50")}>
+                  className={cx("flex min-h-24 flex-col items-stretch gap-0.5 bg-surface-200 p-1 text-left hover:bg-brand-soft focus-visible:bg-brand-soft", !c.inMonth && "bg-surface-300")}>
                   <span className="flex items-center justify-between">
-                    <span className={cx("grid size-6 place-items-center rounded-full text-xs tabular-nums", c.date === today && "bg-brand font-semibold text-white")}>{Number(c.date.slice(8))}</span>
+                    <span className={cx("grid size-6 place-items-center rounded-full text-xs tabular-nums", c.date === today && "bg-brand font-semibold text-on-brand")}>{Number(c.date.slice(8))}</span>
                     {count > 0 && <span className="text-[11px] font-semibold text-brand">{count}</span>}
                   </span>
                   {extra.slice(0, 1).map((m) => <span key={m} className="truncate rounded-sm bg-warning-soft px-1 text-[11px]">{m}</span>)}

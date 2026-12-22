@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Lock, Minus, Plus, Search, Settings2, SlidersHorizontal, UserCog, Zap } from "lucide-react";
+import { ChevronDown, Lock, Minus, Plus, Search, Settings2, SlidersHorizontal, UserCog, UserRound, Zap } from "lucide-react";
 import { api, isReadOnly, useDb, useRemoteState } from "@/lib/store";
 import { canAccess } from "@/lib/roles";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO } from "@/lib/format";
@@ -309,7 +309,7 @@ export default function Page() {
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
-      <AgendaToolbar side={side} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
+      <AgendaToolbar side={side} dateInHeader={mode === "day"} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
         onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
@@ -331,6 +331,12 @@ export default function Page() {
           )}
           {mode === "program" && <AgendaProgram date={day} appts={live} nameOf={name} whatOf={whatOf} pros={db.professionals} rooms={db.rooms} onOpen={(a) => setForm({ editing: a })} />}
           {(mode === "day" || mode === "week") && dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
+          {(mode === "day" || mode === "week") && !dayEmpty && total === 0 && (
+            <p role="status" className="border-b border-border px-4 py-3 text-center text-sm text-ink-muted">
+              {mode === "day" ? "Nenhuma consulta neste dia." : "Nenhuma consulta nesta semana."} Clique num horário livre ou em <strong className="text-ink">Adicionar</strong> para marcar.
+              {!hasPros && " Para ver uma coluna por dentista, cadastre-os em Profissionais → Gerenciar."}
+            </p>
+          )}
           {(mode === "day" || mode === "week") && !dayEmpty && (
             <div ref={scroller} className="isolate overflow-auto">
               <div style={{ minWidth: gridMinWidth(columns.length, minCol) }}>
@@ -349,7 +355,7 @@ export default function Page() {
                             )
                             : <div className="flex min-h-9 items-center justify-center gap-2" title={col.name}>
                               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold"
-                                style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? "?" : initials(col.name)}</span>
+                                style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? <UserRound aria-hidden className="size-3.5" /> : initials(col.name)}</span>
                               <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
                             </div>}
                           <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOnDate(d, db.holidays).map((h) => ({ date: h.date, label: h.closed ? `${h.label} (fechado)` : h.label })) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} entries={columns[0]?.id === id ? entriesOn(db.entries, d) : []} onOpenEntry={(e) => setEntryForm({ kind: e.kind, preset: { date: e.date }, editing: e })} nameOf={name} onOpen={(a) => setForm({ editing: a })} />

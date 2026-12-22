@@ -43,7 +43,7 @@ export function AgendaQuickActions({ actions, onPick }: { actions: QuickAction[]
     <div ref={root} className="relative">
       <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); setOpen(true); } }}
-        className="inline-flex h-9 items-center gap-1 rounded-md border border-border-strong px-2.5 text-sm font-semibold hover:bg-surface-300">
+        className="inline-flex h-9 [@media(pointer:coarse)]:h-11 items-center gap-1 rounded-md border border-border-strong px-2.5 text-sm font-semibold hover:bg-surface-300">
         Mais<ChevronDown aria-hidden className={cx("size-4 transition-transform", open && "rotate-180")} /><span className="sr-only"> ações da agenda</span>
       </button>
       {open && (

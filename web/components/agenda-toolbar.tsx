@@ -11,8 +11,10 @@ import { AGENDA_VIEWS, type AgendaView } from "@/lib/agenda-navigation";
  * Barra única da agenda: abas, navegação, título, visão e ações na mesma linha (quebra em duas só em telas estreitas).
  * Antes eram duas linhas (abas + barra dentro do cartão), o que escondia horários em notebooks.
  */
-export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more }: {
+export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more }: {
   side: boolean;
+  /** A data já está no cabeçalho da página (visão Dia em tela larga): a barra mostra só a contagem. */
+  dateInHeader?: boolean;
   onToggleSide: () => void;
   label: string;
   total: number;
@@ -31,11 +33,11 @@ export function AgendaToolbar({ side, onToggleSide, label, total, view, onView, 
       <AgendaTabs compact />
       <div className="flex items-center gap-1">
         <button type="button" aria-label={side ? "Ocultar calendário e configurações" : "Mostrar calendário e configurações"} aria-expanded={side} title={side ? "Ocultar painel" : "Mostrar painel"} onClick={onToggleSide} className="hidden size-10 place-items-center rounded-md hover:bg-surface-300 xl:grid">{side ? <ChevronsLeft aria-hidden className="size-4" /> : <ChevronsRight aria-hidden className="size-4" />}</button>
-        <button type="button" aria-label="Anterior" onClick={onPrev} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
-        <button type="button" onClick={onToday} title="Atalho: T" aria-keyshortcuts="T" className="h-10 rounded-md border border-border-strong px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
-        <button type="button" aria-label="Próximo" onClick={onNext} className="grid size-10 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
+        <button type="button" aria-label="Anterior" onClick={onPrev} className="grid size-10 [@media(pointer:coarse)]:size-11 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>
+        <button type="button" onClick={onToday} title="Atalho: T" aria-keyshortcuts="T" className="h-10 [@media(pointer:coarse)]:h-11 rounded-md border border-border-strong px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
+        <button type="button" aria-label="Próximo" onClick={onNext} className="grid size-10 [@media(pointer:coarse)]:size-11 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
       </div>
-      <h2 className="order-last w-full text-center text-sm font-semibold text-brand first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite">{label} <span className="font-normal text-ink-muted">· {plural(total, "compromisso", "compromissos")}</span></h2>
+      <h2 className="order-last w-full text-center text-sm font-semibold text-ink first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite"><span className={dateInHeader ? "md:sr-only" : undefined}>{label}</span> <span className="font-normal text-ink-muted"><span aria-hidden className={dateInHeader ? "md:hidden" : undefined}>· </span>{plural(total, "compromisso", "compromissos")}</span></h2>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={AGENDA_VIEWS} />
         <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" />Bloquear</Button>

@@ -26,7 +26,7 @@ export function AgendaFiltersPanel({ value, onChange, rooms, procedures, hiddenP
   return (
     <div className="border-t border-border pt-2">
       <button type="button" aria-expanded={open} aria-controls="agenda-filters" onClick={() => setOpen((v) => !v)} className="flex h-11 w-full items-center justify-between rounded-md px-1 text-sm font-semibold hover:bg-surface-300">
-        <span className="inline-flex items-center gap-2"><Filter aria-hidden className="size-4" />Filtros{n > 0 && <span className="rounded-full bg-brand px-2 text-xs font-semibold text-white" aria-label={`${n} ${n === 1 ? "filtro ativo" : "filtros ativos"}`}>{n}</span>}</span>
+        <span className="inline-flex items-center gap-2"><Filter aria-hidden className="size-4" />Filtros{n > 0 && <span className="rounded-full bg-brand px-2 text-xs font-semibold text-on-brand" aria-label={`${n} ${n === 1 ? "filtro ativo" : "filtros ativos"}`}>{n}</span>}</span>
         <ChevronDown aria-hidden className={cx("size-4 transition-transform", open && "rotate-180")} />
       </button>
       <p role="status" aria-live="polite" className={cx("px-1 text-xs", n > 0 ? "font-semibold text-brand" : "sr-only")}>{n > 0 ? resultsText(results) : ""}</p>
