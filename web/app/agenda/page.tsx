@@ -347,7 +347,7 @@ export default function Page() {
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
       <div className={cx("grid grid-cols-[minmax(0,1fr)] gap-3", side && "xl:grid-cols-[232px_minmax(0,1fr)]")}>
-        <div className={cx("space-y-3 xl:max-h-[calc(100dvh-9.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
+        <div className={cx("space-y-3 xl:self-start", !side && "xl:hidden")}>
           <AgendaMiniCalendar month={month} day={day} count={(d) => everyone(d).length} onSelect={setDay} onShift={shiftMonth} />
           <div className="flex items-start gap-2 xl:hidden">
             <div className="min-w-0 flex-1 [&>label]:sr-only">{searchBox("busca-agenda-m")}</div>

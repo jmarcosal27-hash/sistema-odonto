@@ -37,12 +37,12 @@ export function AgendaTabs({ compact = false }: { compact?: boolean } = {}) {
   const path = usePathname();
   const counts = useCounts();
   return (
-    <nav aria-label="Seções da agenda" className={compact ? undefined : "sm:flex sm:justify-center"}>
-      <ul className="grid grid-cols-3 rounded-md bg-surface-300 p-1 gap-1 sm:inline-flex">
+    <nav aria-label="Seções da agenda" className={compact ? "min-w-0 max-w-full" : "sm:flex sm:justify-center"}>
+      <ul className={cx("flex max-w-full gap-1 overflow-x-auto rounded-md bg-surface-300 p-1 [scrollbar-width:none] sm:inline-flex", !compact && "sm:justify-center")}>
         {TABS.map(({ href, label, icon: Icon }) => {
           const n = counts[href] ?? 0;
           return (
-            <li key={href}>
+            <li key={href} className="shrink-0">
               <Link href={href} aria-current={path === href ? "page" : undefined} title={n > 0 ? `${n} ${BADGE[href] ?? "pendentes"}` : undefined}
                 className={cx("flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md h-9 [@media(pointer:coarse)]:h-11 px-1 text-[13px] sm:px-4 sm:text-sm font-semibold", path === href ? "bg-surface-200 text-ink shadow-sm ring-1 ring-inset ring-border-strong" : "text-ink-muted hover:text-ink")}>
                 <Icon aria-hidden className={cx("size-4", compact ? "hidden" : "hidden sm:block")} />{label}

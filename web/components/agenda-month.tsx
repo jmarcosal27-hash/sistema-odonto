@@ -4,6 +4,7 @@ import type { Appointment } from "@/lib/types";
 import { monthCells } from "@/lib/agenda-navigation";
 import { todayISO } from "@/lib/format";
 import { cx } from "@/components/ui";
+import { StatusCheck } from "@/components/agenda-status";
 
 const HEAD = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const SHOWN = 2;
@@ -41,7 +42,7 @@ export function AgendaMonth({ date, appts, nameOf, markers, onOpenDay }: {
                     {count > 0 && <span className="text-[11px] font-semibold text-brand">{count}</span>}
                   </span>
                   {extra.slice(0, 1).map((m) => <span key={m} className="truncate rounded-sm bg-warning-soft px-1 text-[11px]">{m}</span>)}
-                  {list.slice(0, SHOWN).map((a) => <span key={a.id} className="truncate rounded-sm bg-surface-300 px-1 text-[11px]"><span className="tabular-nums">{a.time}</span> {nameOf(a)}</span>)}
+                  {list.slice(0, SHOWN).map((a) => <span key={a.id} className="truncate rounded-sm bg-surface-300 px-1 text-[11px]"><StatusCheck status={a.status} className="mr-0.5 inline size-3 align-[-1px]" /><span className="tabular-nums">{a.time}</span> {nameOf(a)}</span>)}
                   {count > SHOWN && <span className="px-1 text-[11px] font-semibold text-brand">+{count - SHOWN}</span>}
                 </button>
               );
