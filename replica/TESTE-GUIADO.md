@@ -109,6 +109,22 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 - Envio automático de confirmação por WhatsApp: não existe (só base simulada, sem tela). Atenção: a aba **Confirmar** (`/agenda/confirmar`) já tinha, desde antes, o botão manual que abre o WhatsApp; isso não é novidade nem automação.
 - Pareamento da TV em outro aparelho: não existe.
 
+## 9b. Rodada de design (Impeccable): passos novos na /agenda
+
+Faça no computador (largura grande) e repita o que for marcado "celular" com a janela estreita (390 px) ou no telefone.
+
+1. **Avançar em um toque.** Num cartão "A confirmar", clique no `›` do canto. A situação anda um passo ("Confirmar" → "Marcar chegada" → ...). Deve aparecer um aviso com **Desfazer**; clique e a situação volta. O aviso não some enquanto o mouse estiver em cima.
+2. **Cartão curto.** Marque uma consulta de 15 min. O cartão de uma linha também tem o `›`, afastado do ícone de situação.
+3. **Faixa "Agora na clínica".** Com consultas de hoje (uma "chegou", uma "em atendimento"), a faixa no topo do Dia de hoje mostra quem está na cadeira, quem espera, o próximo e atrasos. Em outro dia ela não aparece.
+4. **Data no cabeçalho.** Em hoje, a data aparece só no cabeçalho da página. Navegue para outro dia: a data passa a aparecer na barra da agenda.
+5. **Atalhos.** Com o foco fora de campos: `N` nova consulta, `T` hoje, `←`/`→` período, `D` dia, `S` semana, `M` mês, `P` programação. A lista está em "Legenda e atalhos" no painel lateral (só em tela grande).
+6. **Agrupar por sala.** Com salas ativas (Ajustes da agenda → Salas), o Dia ganha "Agrupar colunas por: Profissional / Sala". Em Sala há uma coluna por sala e "Sem sala".
+7. **Cancelados.** Cancele uma consulta: ela some da grade e a barra mostra "1 cancelado: mostrar". Clique para ver.
+8. **Mini-calendário.** Um Tab entra no calendário; as setas andam entre os dias (cima/baixo = semana).
+9. **Mês.** Cada compromisso da célula tem o ícone da situação.
+10. **Celular.** (a) As abas ficam numa linha que rola. (b) O rótulo da data tem um ícone de calendário e abre o seletor. (c) Busca e filtros na mesma linha. (d) Botão redondo "+" no canto abre Nova consulta. (e) Bloquear mostra o texto.
+11. **Acesso vencido** (se der para simular): Nova consulta, Bloquear e os horários da grade ficam desligados.
+
 ## 10. Testes automáticos e build (no terminal, em `web`)
 
 ```

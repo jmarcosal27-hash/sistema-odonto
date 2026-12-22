@@ -11,7 +11,7 @@ import { AGENDA_VIEWS, type AgendaView } from "@/lib/agenda-navigation";
  * Barra única da agenda: abas, navegação, título, visão e ações na mesma linha (quebra em duas só em telas estreitas).
  * Antes eram duas linhas (abas + barra dentro do cartão), o que escondia horários em notebooks.
  */
-export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more, date, onPickDate, cancelled, onShowCancelled }: {
+export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more, date, onPickDate, cancelled, onShowCancelled, readOnly }: {
   side: boolean;
   /** A data já está no cabeçalho da página (visão Dia em tela larga): a barra mostra só a contagem. */
   dateInHeader?: boolean;
@@ -31,6 +31,8 @@ export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, 
   /** Cancelados escondidos no período; o botão os mostra (filtro "mostrar cancelados"). */
   cancelled?: number;
   onShowCancelled?: () => void;
+  /** Acesso vencido: marcar e bloquear ficam desligados (a agenda segue para consulta). */
+  readOnly?: boolean;
   date?: string;
   onPickDate?: (iso: string) => void;
 }) {
@@ -48,8 +50,8 @@ export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, 
       <h2 className="order-last w-full text-center text-sm font-semibold text-ink first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite"><span className={dateInHeader ? "md:sr-only" : undefined}>{onPickDate && date ? (<><button type="button" onClick={open} aria-label={`${label}. Escolher outra data`} className="inline-flex min-h-11 items-center rounded-md px-2 underline decoration-dotted underline-offset-4 hover:bg-surface-300 xl:min-h-0 xl:pointer-events-none xl:px-0 xl:no-underline">{label}<CalendarDays aria-hidden className="ml-1.5 size-4 shrink-0 text-ink-muted xl:hidden" /></button><input ref={picker} type="date" tabIndex={-1} aria-hidden value={date} onChange={(e) => e.target.value && onPickDate(e.target.value)} className="pointer-events-none absolute size-0 opacity-0" /></>) : label}</span> <span className="font-normal text-ink-muted"><span aria-hidden className={cx("hidden", dateInHeader ? "sm:inline md:hidden" : "sm:inline")}>· </span>{plural(total, "compromisso", "compromissos")}</span>{!!cancelled && onShowCancelled && <button type="button" onClick={onShowCancelled} className="ml-2 min-h-8 rounded-md px-2 text-xs font-semibold text-brand hover:bg-brand-soft">{plural(cancelled, "cancelado", "cancelados")}: mostrar</button>}</h2>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={AGENDA_VIEWS} />
-        <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" /><span className="max-sm:sr-only">Bloquear</span></Button>
-        <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Nova consulta</Button>
+        <Button size="sm" variant="secondary" onClick={onBlock} disabled={readOnly} title={readOnly ? "Acesso vencido: renove para registrar" : undefined}><Lock aria-hidden className="size-4" />Bloquear</Button>
+        <Button size="sm" className="max-sm:hidden" disabled={readOnly} title={readOnly ? "Acesso vencido: renove para registrar" : "Nova consulta (atalho N)"} aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Nova consulta</Button>
         {more}
       </div>
     </div>

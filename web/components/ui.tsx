@@ -140,7 +140,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
         <button
           key={o.value} type="button" role="radio" aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx("whitespace-nowrap rounded-xs font-semibold transition-colors duration-150 min-h-11 sm:min-h-0", size === "sm" ? "sm:h-8 px-3 text-xs" : "sm:h-9 px-4 text-sm",
+          className={cx("whitespace-nowrap rounded-xs font-semibold transition-colors duration-150 min-h-11 sm:min-h-0", size === "sm" ? "sm:h-9 px-3 text-xs" : "sm:h-9 px-4 text-sm",
             value === o.value ? "bg-surface-100 text-ink shadow-sm" : "text-ink-muted hover:text-ink")}
         >{o.label}</button>
       ))}

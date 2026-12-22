@@ -290,8 +290,10 @@ export default function Page() {
         {isOwner && <button type="button" onClick={() => setManagingHolidays(true)} className="mt-1 ml-2 inline-flex h-10 items-center rounded-md px-1 text-xs font-semibold text-brand hover:bg-brand-soft">Feriados e recessos</button>}
         {isOwner && <button type="button" onClick={() => setManagingRooms(true)} className="mt-1 inline-flex h-10 items-center rounded-md px-1 text-xs font-semibold text-brand hover:bg-brand-soft">Salas e cadeiras{db.rooms.length ? ` (${db.rooms.length})` : ""}</button>}
       </div>
-      <div className="space-y-1.5 text-xs">
-        <p className="text-sm font-semibold">Legenda</p>
+      <details className="group/leg rounded-md border border-border px-3 py-1">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-semibold">Legenda e atalhos<ChevronDown aria-hidden className="size-4 transition-transform group-open/leg:rotate-180" /></summary>
+      <div className="space-y-1.5 pb-2 text-xs">
+        <p className="sr-only">Legenda</p>
         {STATUS_ORDER.filter((s) => s !== "cancelled").map((s) => <p key={s} className="flex items-center gap-2"><StatusCheck status={s} />{STATUS_LABEL[s]}</p>)}
         <p className="text-ink-muted">Use o botão › do cartão (ou o ícone de situação) para avançar. A barra lateral do cartão é a cor do profissional.</p>
         <p className="flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm border border-border-strong" style={{ backgroundImage: HATCH }} />Horário bloqueado</p>
@@ -305,6 +307,7 @@ export default function Page() {
           ))}
         </dl>
       </div>
+      </details>
       <AgendaFiltersPanel value={filters} onChange={setFilters} rooms={db.rooms} procedures={procedureOptions(db.appointments)} hiddenProfessionals={hidden.size} results={total} />
       <div className="border-t border-border pt-2">
         <button type="button" aria-expanded={showSettings} aria-controls="agenda-settings" onClick={() => setShowSettings((v) => !v)}
@@ -343,9 +346,11 @@ export default function Page() {
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
       <AgendaToolbar side={side} dateInHeader={mode === "day" && day === todayISO()} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
-        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())} cancelled={hiddenCancelled} onShowCancelled={() => setFilters((f) => ({ ...f, showCancelled: true }))} date={day} onPickDate={setDay}
+        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())} cancelled={hiddenCancelled} onShowCancelled={() => setFilters((f) => ({ ...f, showCancelled: true }))} readOnly={isReadOnly(db)} date={day} onPickDate={setDay}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
+      <button type="button" onClick={() => setForm({ preset: { date: day } })} disabled={isReadOnly(db)} aria-label="Nova consulta" title="Nova consulta"
+        className="fixed bottom-20 right-4 z-40 grid size-14 place-items-center rounded-full bg-brand text-on-brand shadow-lift hover:bg-brand-hover disabled:opacity-50 sm:hidden lg:bottom-6"><Plus aria-hidden className="size-6" /></button>
       <div className={cx("grid grid-cols-[minmax(0,1fr)] gap-3", side && "xl:grid-cols-[232px_minmax(0,1fr)]")}>
         <div className={cx("space-y-3 xl:self-start", !side && "xl:hidden")}>
           <AgendaMiniCalendar month={month} day={day} count={(d) => everyone(d).length} onSelect={setDay} onShift={shiftMonth} />
@@ -412,7 +417,7 @@ export default function Page() {
                           {Array.from({ length: ((END - START) * 60) / step }, (_, i) => {
                             const min = START * 60 + i * step;
                             return (
-                              <button key={i} type="button" data-slot aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={i === 0 ? 0 : -1}
+                              <button key={i} type="button" data-slot disabled={isReadOnly(db)} aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={i === 0 ? 0 : -1}
                                 onClick={() => setForm({ preset: { date: d, time: fmtMin(min), professionalId: presetPro(col), roomId: presetRoom(col) } })}
                                 onKeyDown={(e) => {
                                   // Setas e Home/End andam entre os horários da coluna (só o primeiro horário da coluna entra na ordem do Tab, para os cartões ficarem a uma parada).
