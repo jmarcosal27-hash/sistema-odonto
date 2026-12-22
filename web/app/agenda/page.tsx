@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Lock, Minus, Plus, Search, Settings2, SlidersHorizontal, UserCog, UserRound, Zap } from "lucide-react";
+import { ChevronDown, Lock, Minus, Plus, Search, Settings2, SlidersHorizontal, Armchair, UserCog, UserRound, Zap } from "lucide-react";
 import { api, isReadOnly, useDb, useRemoteState } from "@/lib/store";
 import { canAccess } from "@/lib/roles";
 import { addDays, dateBR, dateLong, fromISODate, toISODate, todayISO } from "@/lib/format";
@@ -17,7 +17,7 @@ import { parseAgendaSearch, shiftPeriod, monthCells } from "@/lib/agenda-navigat
 import { AgendaMonth } from "@/components/agenda-month";
 import { AgendaProgram } from "@/components/agenda-program";
 import { AgendaFiltersPanel } from "@/components/agenda-filters";
-import { applyFilters, emptyFilters, procedureOptions, type AgendaFilters } from "@/lib/agenda-filters";
+import { applyFilters, NO_ROOM, emptyFilters, procedureOptions, type AgendaFilters } from "@/lib/agenda-filters";
 import { AgendaEntryDialog } from "@/components/agenda-entry-dialog";
 import { entriesOn, parseNewParam, type AgendaEntry, type EntryKind } from "@/lib/agenda-entries";
 import { AgendaAllDay } from "@/components/agenda-all-day";
@@ -49,7 +49,7 @@ const HATCH = "repeating-linear-gradient(135deg, transparent 0 5px, var(--border
 const initials = (n: string) => { const p = n.trim().split(/\s+/); return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
 
 /** Uma coluna da grade. "pro" mostra um profissional (ou "Sem profissional"); "all" mostra todos juntos. */
-interface Col { key: string; name: string; color?: string; mode: "pro" | "all" }
+interface Col { key: string; name: string; color?: string; mode: "pro" | "all" | "room" }
 
 export default function Page() {
   const db = useDb();
@@ -65,6 +65,7 @@ export default function Page() {
   const [zoom, setZoom] = useState<"30" | "60">(DEFAULT_PREFS.zoom);
   const [colW, setColW] = useState(DEFAULT_PREFS.colW);
   const [side, setSide] = useState(DEFAULT_PREFS.side); // painel de calendário e busca (só em telas largas)
+  const [groupBy, setGroupBy] = useState<"pro" | "room">("pro");
   const [colorBy, setColorBy] = useState<"pro" | "status">(DEFAULT_PREFS.colorBy);
   const [hideWeekend, setHideWeekend] = useState(DEFAULT_PREFS.hideWeekend);
   const [showSettings, setShowSettings] = useState(false);
@@ -147,6 +148,7 @@ export default function Page() {
   useHotkeys({
     n: () => setForm({ preset: { date: day } }),
     t: () => setDay(todayISO()),
+    d: () => setView("day"), s: () => setView("week"), m: () => setView("month"), p: () => setView("program"),
     arrowleft: () => setDay(shiftPeriod(mode, day, -1)),
     arrowright: () => setDay(shiftPeriod(mode, day, 1)),
   }, ready);
@@ -174,6 +176,7 @@ export default function Page() {
   const shiftMonth = (n: number) => { const d = fromISODate(month + "-01"); d.setMonth(d.getMonth() + n); setMonth(toISODate(d).slice(0, 7)); };
   const label = mode === "month" ? fromISODate(day).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : mode === "program" ? `Próximos 14 dias, a partir de ${fromISODate(day).toLocaleDateString("pt-BR", { day: "numeric", month: "short" })}` : view === "day" ? dateLong(day) : `${fromISODate(days[0]).toLocaleDateString("pt-BR", { day: "numeric", month: "short" })} a ${fromISODate(days[days.length - 1]).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" })}`;
   const rangeDays = mode === "month" ? monthCells(day).flat().filter((c) => c.inMonth).map((c) => c.date) : mode === "program" ? Array.from({ length: 14 }, (_, i) => addDays(day, i)) : days;
+  const hiddenCancelled = filters.showCancelled ? 0 : rangeDays.reduce((n, d) => n + db.appointments.filter((a) => a.date === d && a.status === "cancelled" && !isHidden(a.professionalId)).length, 0);
   const total = rangeDays.reduce((s, d) => s + live(d).length, 0);
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const hours = Array.from({ length: END - START }, (_, i) => START + i);
@@ -192,6 +195,11 @@ export default function Page() {
   // Colunas do dia: um profissional por coluna. Profissional inativo só aparece se tiver compromisso no dia.
   const dayColumns = (d: string): Col[] => {
     const appts = everyone(d);
+    if (groupBy === "room" && db.rooms.some((r) => r.active)) {
+      const rc: Col[] = db.rooms.filter((r) => !hidden.has(r.id) && (r.active || appts.some((a) => a.roomId === r.id))).map((r) => ({ key: r.id, name: r.name, mode: "room" as const }));
+      if (appts.some((a) => !a.roomId)) rc.push({ key: NO_ROOM, name: "Sem sala", mode: "room" });
+      return rc;
+    }
     const cols: Col[] = db.professionals
       .filter((p) => !hidden.has(p.id) && (p.active || appts.some((a) => a.professionalId === p.id)))
       .map((p) => ({ key: p.id, name: p.name, color: p.color, mode: "pro" as const }));
@@ -205,8 +213,13 @@ export default function Page() {
     : dayColumns(day).map((c) => ({ id: c.key, date: day, col: c }));
   const dayEmpty = view === "day" && columns.length === 0;
 
-  const colAppts = (date: string, col: Col) => live(date).filter((a) => col.mode === "all" || (a.professionalId ?? NO_PROFESSIONAL) === col.key);
-  const colBlocks = (date: string, col: Col) => db.timeBlocks.filter((b) => b.date === date && !isHidden(b.professionalId) && (col.mode === "all" || !b.professionalId || b.professionalId === col.key || (col.key === NO_PROFESSIONAL && !b.professionalId)));
+  const colAppts = (date: string, col: Col) => live(date).filter((a) => col.mode === "all" || (col.mode === "room" ? (a.roomId ?? NO_ROOM) === col.key : (a.professionalId ?? NO_PROFESSIONAL) === col.key));
+  const colBlocks = (date: string, col: Col) => db.timeBlocks.filter((b) => {
+    if (b.date !== date || isHidden(b.professionalId)) return false;
+    if (col.mode === "all" || col.mode === "room") return col.mode === "all" || !b.professionalId; // por sala, só o bloqueio da clínica toda
+    return !b.professionalId || b.professionalId === col.key;
+  });
+  const presetRoom = (col: Col) => (col.mode === "room" && col.key !== NO_ROOM ? col.key : undefined);
   const presetPro = (col: Col) => (col.mode === "pro" && col.key !== NO_PROFESSIONAL ? col.key : undefined);
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Dia por profissional: coluna larga o bastante para nome e sobrenome; no celular a grade rola na horizontal.
@@ -280,7 +293,7 @@ export default function Page() {
       <div className="space-y-1.5 text-xs">
         <p className="text-sm font-semibold">Legenda</p>
         {STATUS_ORDER.filter((s) => s !== "cancelled").map((s) => <p key={s} className="flex items-center gap-2"><StatusCheck status={s} />{STATUS_LABEL[s]}</p>)}
-        <p className="text-ink-muted">Clique no ícone do cartão para avançar: confirmar, chegada, atendimento, concluído. A barra lateral do cartão é a cor do profissional.</p>
+        <p className="text-ink-muted">Use o botão › do cartão (ou o ícone de situação) para avançar. A barra lateral do cartão é a cor do profissional. Atalhos: N novo, T hoje, ← → período, D dia, S semana, M mês, P programação.</p>
         <p className="flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm border border-border-strong" style={{ backgroundImage: HATCH }} />Horário bloqueado</p>
         <p className="flex items-center gap-2"><Zap aria-hidden className="size-3.5 text-warning" />Encaixe (marcado sobre outro horário)</p>
       </div>
@@ -307,6 +320,7 @@ export default function Page() {
             </div>
             <div className="space-y-1">
               <span className="text-xs text-ink-muted">Cor de fundo dos agendamentos</span>
+              {db.rooms.some((r) => r.active) && view === "day" && <div><Segmented size="sm" label="Agrupar colunas por" value={groupBy} onChange={setGroupBy} options={[{ value: "pro", label: "Profissional" }, { value: "room", label: "Sala" }]} /></div>}
               <div><Segmented size="sm" label="Cor de fundo dos agendamentos" value={colorBy} onChange={setColorBy} options={[{ value: "status", label: "Por situação" }, { value: "pro", label: "Por profissional" }]} /></div>
             </div>
             <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={hideWeekend} onChange={(e) => setHideWeekend(e.target.checked)} />Esconder fim de semana (visão Semana)</label>
@@ -321,7 +335,7 @@ export default function Page() {
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
       <AgendaToolbar side={side} dateInHeader={mode === "day"} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
-        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())} date={day} onPickDate={setDay}
+        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())} cancelled={hiddenCancelled} onShowCancelled={() => setFilters((f) => ({ ...f, showCancelled: true }))} date={day} onPickDate={setDay}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
       <div className={cx("grid grid-cols-[minmax(0,1fr)] gap-3", side && "xl:grid-cols-[232px_minmax(0,1fr)]")}>
@@ -368,7 +382,7 @@ export default function Page() {
                             )
                             : <div className="flex min-h-9 items-center justify-center gap-2" title={col.name}>
                               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold"
-                                style={col.key === NO_PROFESSIONAL ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.key === NO_PROFESSIONAL ? <UserRound aria-hidden className="size-3.5" /> : initials(col.name)}</span>
+                                style={col.key === NO_PROFESSIONAL || col.mode === "room" ? { background: "var(--surface-300)" } : { background: `color-mix(in srgb, ${proColor(col.color)} 28%, var(--surface-200))` }}>{col.mode === "room" ? <Armchair aria-hidden className="size-4" /> : col.key === NO_PROFESSIONAL ? <UserRound aria-hidden className="size-3.5" /> : initials(col.name)}</span>
                               <p className="flex max-w-full items-center gap-1.5 text-xs font-semibold"><span className="min-w-0 truncate">{col.name}</span><span className="shrink-0 font-normal text-ink-muted">{colAppts(d, col).length}</span></p>
                             </div>}
                           <AgendaAllDay holidays={columns[0]?.id === id ? holidaysOnDate(d, db.holidays).map((h) => ({ date: h.date, label: h.closed ? `${h.label} (fechado)` : h.label })) : []} birthdays={birthdaysOnDay(d, dayAppts, db.patients)} untimed={untimedOf(dayAppts)} entries={columns[0]?.id === id ? entriesOn(db.entries, d) : []} onOpenEntry={(e) => setEntryForm({ kind: e.kind, preset: { date: e.date }, editing: e })} nameOf={name} onOpen={(a) => setForm({ editing: a })} />
@@ -390,10 +404,10 @@ export default function Page() {
                           {Array.from({ length: ((END - START) * 60) / step }, (_, i) => {
                             const min = START * 60 + i * step;
                             return (
-                              <button key={i} type="button" data-slot aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={min % 60 === 0 ? 0 : -1}
-                                onClick={() => setForm({ preset: { date: d, time: fmtMin(min), professionalId: presetPro(col) } })}
+                              <button key={i} type="button" data-slot aria-label={`Marcar ${dateLong(d)} às ${fmtMin(min)}${view === "day" ? `, ${col.name}` : ""}`} tabIndex={i === 0 ? 0 : -1}
+                                onClick={() => setForm({ preset: { date: d, time: fmtMin(min), professionalId: presetPro(col), roomId: presetRoom(col) } })}
                                 onKeyDown={(e) => {
-                                  // Setas e Home/End andam entre os horários da coluna (os de meia hora não entram na ordem do Tab).
+                                  // Setas e Home/End andam entre os horários da coluna (só o primeiro horário da coluna entra na ordem do Tab, para os cartões ficarem a uma parada).
                                   const slots = Array.from(e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>("button[data-slot]"));
                                   const to = neighborSlot(slots.indexOf(e.currentTarget), e.key, slots.length);
                                   if (to !== null) { e.preventDefault(); slots[to].focus(); slots[to].scrollIntoView({ block: "nearest" }); }
