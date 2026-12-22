@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { canAccessStrict, homeFor, isGuarded, type Role } from "@/lib/roles";
 
-const PUBLIC = ["/entrar", "/auth", "/painel-tv", "/api/stripe/webhook", "/api/mcp", "/privacidade", "/termos"]; // /api/mcp usa token Bearer próprio (só essa rota exata; /api/mcp-tokens exige login)
+const PUBLIC = ["/entrar", "/auth", "/agendar", "/painel-tv", "/api/stripe/webhook", "/api/mcp", "/privacidade", "/termos"]; // /api/mcp usa token Bearer próprio (só essa rota exata; /api/mcp-tokens exige login)
 
 export async function middleware(req: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

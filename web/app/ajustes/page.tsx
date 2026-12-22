@@ -10,6 +10,7 @@ import { TeamCard } from "@/components/team-card";
 import { OnboardingProgress } from "@/components/onboarding-progress";
 import { MessageTemplatesCard } from "@/components/message-templates-card";
 import { McpCard } from "@/components/mcp-card";
+import { OnlineBookingSettings } from "@/components/online-booking-settings";
 import type { Profile } from "@/lib/types";
 import { maskCpf } from "@/lib/format";
 import { logoFromFile } from "@/lib/files";
@@ -91,6 +92,7 @@ export default function Page() {
       <TeamCard />
 
       <MessageTemplatesCard />
+      <OnlineBookingSettings />
       <McpCard />
 
       <Card className="flex flex-wrap items-center justify-between gap-3">

@@ -105,7 +105,7 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 
 ## 9. O que NÃO deve existir ainda (confirme que está ausente)
 
-- Página pública de agendamento online: não existe (`/agendar/...` dá 404). Só a regra está no código.
+- Página pública de agendamento online: **existe só no código** (migration `20261226000001_agendamento_online.sql`, não aplicada). No modo demonstração, `/agendar/qualquer-nome` mostra que precisa da conta na nuvem, e em Ajustes aparece o cartão "Agendamento online" avisando o mesmo. Teste real só em banco de TESTE: passo 11.
 - Envio automático de confirmação por WhatsApp: não existe (só base simulada, sem tela). Atenção: a aba **Confirmar** (`/agenda/confirmar`) já tinha, desde antes, o botão manual que abre o WhatsApp; isso não é novidade nem automação.
 - Pareamento da TV em outro aparelho: **existe só no código** (precisa da migration `20261225000001_tv_pareamento.sql`, não aplicada). No modo demonstração, `/agenda/chamada` mostra o cartão "TV em outro aparelho" avisando que precisa da conta na nuvem, e `/painel-tv` mostra a mesma explicação. Teste real só em banco de TESTE: ver `web/supabase/tests/tv_pareamento.sql` e o passo 11.
 
@@ -135,7 +135,7 @@ npm run build           # "Compiled successfully"
 
 ## 11. Nuvem (só depois, em banco de TESTE)
 
-As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002` → `20261225000001` (TV). Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
+As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002` → `20261225000001` (TV) → `20261226000001` (agendamento online). Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
 
 Pareamento da TV (depois da migration `20261225000001`, em banco de TESTE; antes rode `web/supabase/tests/tv_pareamento.sql`):
 1. Num segundo aparelho (ou aba anônima), abra `/painel-tv` sem entrar na conta: deve mostrar um código `ABCD-EFGH` grande.
@@ -144,6 +144,14 @@ Pareamento da TV (depois da migration `20261225000001`, em banco de TESTE; antes
 4. Digite um código errado: "Código inválido ou vencido". Depois de 10 erros seguidos, bloqueia por alguns minutos.
 5. Dentista e financeiro não veem o cartão. "Desconectar": a TV volta a mostrar um código novo.
 6. Confira que a TV nunca mostra telefone, CPF, procedimento ou observação.
+
+Agendamento online (depois da migration `20261226000001`, em banco de TESTE; antes rode `web/supabase/tests/agendamento_online.sql`):
+1. Como dono: Ajustes → "Agendamento online". Escolha um endereço (ex.: `clinica-teste`), liste atendimentos ("Avaliação; 30"), marque um dentista com expediente cadastrado, ligue e salve.
+2. Numa aba anônima (sem login), abra `/agendar/clinica-teste`: escolha atendimento → dia → horário → nome e telefone. Só devem aparecer horários dentro do expediente, sem feriado, sem bloqueio e sem consulta marcada.
+3. Envie. A tela diz "ainda não está confirmado". Na agenda, a consulta aparece como **a confirmar**, com a observação "Solicitado pelo agendamento online", e o paciente novo traz a nota "Cadastro online: conferir duplicidade". Se nome e telefone batem com um paciente existente, ele é vinculado sem duplicar.
+4. Reenvie (F5 não reenvia o mesmo pedido): o horário não duplica. Abra o mesmo horário em duas abas e envie nas duas: uma recebe "acabou de ser ocupado".
+5. Desligue em Ajustes: a página passa a dizer que não recebe pedidos. Com o acesso da clínica vencido, o mesmo.
+6. Confira que a página pública nunca mostra nome de paciente, motivo de bloqueio ou dentista não marcado.
 
 ## Relatando problemas
 
