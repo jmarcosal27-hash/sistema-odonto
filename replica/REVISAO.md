@@ -62,6 +62,8 @@ Reavaliação: **26/36** (era 22/36). Abertos (ver snapshot em `web/.impeccable/
 
 Rodada final (sem nova reavaliação): `f5d44a0` avançar em cartão curto, desfazer pausa ao passar o mouse, lista de atalhos; `a548849` contraste da data, aba ativa com contorno, "(N)" na Programação, ícone de calendário na data; `b04ce2e` abas numa linha no celular, painel lateral sem rolagem própria, situação no Mês; e o último commit: botão "+" no celular, modo somente leitura (acesso vencido), mini-calendário com uma parada de Tab, "Legenda e atalhos" recolhível, campos de 36 px. **Não resolvido:** Semana ainda corta texto em colunas estreitas (R10). Nenhuma verificação em aparelho de toque.
 
+Terceira avaliação (26/36, igual): corrigidos depois dela F2 (grade abre na 1ª consulta do dia aberto), F1 parcial (banner de uma linha), abas do celular sem corte, F4 (Mês no celular com ícones de situação), F6 (botão "Cadastrar dentistas"), F9 (dica de rolagem da Semana), alvo de 44 px no "cancelado". Não feitos de propósito: F5 (painel já é recolhível e lembra a escolha), F8 (o formulário já avisa o conflito ao escolher o horário; a revisão não abriu o formulário). Commit `be8f595` e o seguinte.
+
 ## Decisões que eu tomei (as 8 perguntas abertas do Codex, respostas recomendadas)
 
 1. **Cor do cartão:** fundo pela situação + barra lateral do profissional; a cor manual (WP-08) substitui só o fundo; o ícone de situação continua. ✔ feito.

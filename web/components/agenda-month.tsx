@@ -42,8 +42,9 @@ export function AgendaMonth({ date, appts, nameOf, markers, onOpenDay }: {
                     {count > 0 && <span className="text-[11px] font-semibold text-brand">{count}</span>}
                   </span>
                   {extra.slice(0, 1).map((m) => <span key={m} className="truncate rounded-sm bg-warning-soft px-1 text-[11px]">{m}</span>)}
-                  {list.slice(0, SHOWN).map((a) => <span key={a.id} className="truncate rounded-sm bg-surface-300 px-1 text-[11px]"><StatusCheck status={a.status} className="mr-0.5 inline size-3 align-[-1px]" /><span className="tabular-nums">{a.time}</span> {nameOf(a)}</span>)}
-                  {count > SHOWN && <span className="px-1 text-[11px] font-semibold text-brand">+{count - SHOWN}</span>}
+                  {list.length > 0 && <span aria-hidden className="flex flex-wrap gap-0.5 px-0.5 sm:hidden">{list.slice(0, 4).map((a) => <StatusCheck key={a.id} status={a.status} className="size-3.5" />)}</span>}
+                  {list.slice(0, SHOWN).map((a) => <span key={a.id} className="max-sm:hidden truncate rounded-sm bg-surface-300 px-1 text-[11px]"><StatusCheck status={a.status} className="mr-0.5 inline size-3 align-[-1px]" /><span className="tabular-nums">{a.time}</span> {nameOf(a)}</span>)}
+                  {count > SHOWN && <span className="max-sm:hidden px-1 text-[11px] font-semibold text-brand">+{count - SHOWN}</span>}
                 </button>
               );
             })}

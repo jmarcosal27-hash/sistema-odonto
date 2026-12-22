@@ -376,9 +376,10 @@ export default function Page() {
           {(mode === "day" || mode === "week") && !dayEmpty && total === 0 && (
             <p role="status" className="border-b border-border px-4 py-3 text-center text-sm text-ink-muted">
               {mode === "day" ? "Nenhuma consulta neste dia." : "Nenhuma consulta nesta semana."} Clique num horário livre ou em <strong className="text-ink">Nova consulta</strong> para marcar.
-              {!hasPros && " Para ver uma coluna por dentista, cadastre-os em Profissionais → Gerenciar."}
+              {!hasPros && (isOwner ? <> <button type="button" onClick={() => setManaging(true)} className="min-h-11 rounded-md px-2 font-semibold text-brand hover:bg-brand-soft">Cadastrar dentistas</button> para ver uma coluna por dentista.</> : " O dono da clínica cadastra os dentistas para ver uma coluna por dentista.")}
             </p>
           )}
+          {mode === "week" && !dayEmpty && <p className="border-b border-border px-3 py-1 text-xs text-ink-muted sm:hidden">Deslize para o lado para ver os outros dias.</p>}
           {(mode === "day" || mode === "week") && !dayEmpty && (
             <div ref={scroller} className="isolate overflow-auto">
               <div style={{ minWidth: gridMinWidth(columns.length, minCol) }}>
