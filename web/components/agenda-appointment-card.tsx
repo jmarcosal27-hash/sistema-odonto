@@ -15,7 +15,7 @@ export type PlacedAppointment = Appointment & { lane: number; lanes: number };
  * O nome do paciente vem primeiro e não perde espaço para ícones: a situação ocupa 28 px no canto e a comanda só aparece
  * ao passar o mouse/focar (ou, no toque, quando o cartão tem 2 linhas ou mais).
  */
-export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro, colorBy, onOpen, onPick, onAdvance, onCheckout, onDelete }: {
+export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro, colorBy, compact, onOpen, onPick, onAdvance, onCheckout, onDelete }: {
   a: PlacedAppointment;
   /** Nome inteiro do paciente (ou título do compromisso pessoal). */
   who: string;
@@ -27,6 +27,8 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
   /** Mostra o profissional no cartão (visão semana, onde a coluna é o dia). */
   showPro: boolean;
   colorBy: "pro" | "status";
+  /** Visão Semana: texto enxuto. */
+  compact?: boolean;
   onOpen: () => void;
   onPick: (s: AppointmentStatus) => void;
   /** Avança uma etapa do fluxo (confirmar, chegou, na cadeira, atendido) com um toque. */
@@ -38,7 +40,7 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
 }) {
   const personal = a.kind === "personal";
   const endTime = fmtMin(toMin(a.time!) + a.durationMinutes);
-  const text = cardText({ who, personal, time: a.time!, endTime, what, height, proName: showPro ? pro?.name : undefined, label: a.label, forced: a.forced });
+  const text = cardText({ who, personal, time: a.time!, endTime, what, height, proName: showPro ? pro?.name : undefined, label: a.label, forced: a.forced, compact });
   const aria = cardAria({ who, time: a.time!, endTime, what, minutes: a.durationMinutes, statusLabel: STATUS_LABEL[a.status], proName: pro?.name, forced: a.forced, label: a.label });
   const box = laneBox(a.lane, a.lanes);
   const canCheckout = !!onCheckout && (a.status === "in_service" || a.status === "done");

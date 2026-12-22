@@ -28,6 +28,7 @@ assert.deepEqual(cardText({ ...base, height: 28 }).lines, ["09:00 Maria Oliveira
 assert.deepEqual(cardText({ ...base, height: 46 }).lines, ["Maria Oliveira", "09:00–09:30 · Retorno"]);
 // 3 linhas: acrescenta profissional e etiqueta; sem nenhum dos dois, fica em 2.
 assert.deepEqual(cardText({ ...base, height: 90, proName: "Dra. Ana", label: "Orto" }).lines, ["Maria Oliveira", "09:00–09:30 · Retorno", "Dra. Ana · Orto"]);
+assert.deepEqual(cardText({ ...base, height: 46, compact: true }).lines, ["Maria Oliveira", "09:00 Retorno"]);
 assert.deepEqual(cardText({ ...base, height: 90 }).lines, ["Maria Oliveira", "09:00–09:30 · Retorno"]);
 assert.deepEqual(cardText({ ...base, height: 90, label: "Urgência" }).lines.at(-1), "Urgência");
 // Título do cartão guarda o nome inteiro; paciente sem cadastro cai em "Paciente".

@@ -244,7 +244,7 @@ export default function Page() {
     const what = (a.procedures?.length ? a.procedures[0].name + (a.procedures.length > 1 ? ` +${a.procedures.length - 1}` : "") : KIND[a.kind]) + (a.session ? ` · ${sessionLabel(a.session)}` : "");
     const canCheckout = a.kind !== "personal" && !!a.patientId && !!a.procedures?.length;
     return (
-      <AgendaAppointmentCard key={a.id} a={a} who={who} what={what} pro={proOf(a.professionalId)} top={top} height={height} showPro={col.mode === "all"} colorBy={colorBy}
+      <AgendaAppointmentCard key={a.id} a={a} who={who} what={what} pro={proOf(a.professionalId)} top={top} height={height} showPro={col.mode === "all"} colorBy={colorBy} compact={view === "week"}
         onOpen={() => setForm({ editing: a })} onPick={(s) => void setStatus(a, s)} onAdvance={() => advance(a)}
         onCheckout={canCheckout ? () => setCheckout(a) : undefined} onDelete={actions.canDelete ? () => void actions.remove(a) : undefined} />
     );

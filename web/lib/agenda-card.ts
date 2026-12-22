@@ -32,6 +32,8 @@ export interface CardInput {
   /** Nome do profissional, quando a coluna não deixa isso óbvio (visão semana). */
   proName?: string;
   label?: string;
+  /** Coluna estreita (visão Semana): a 2ª linha traz só a hora de início, para o procedimento caber. */
+  compact?: boolean;
   forced?: boolean;
 }
 
@@ -51,7 +53,7 @@ export function cardText(c: CardInput): CardText {
   if (n === 1) lines.push(`${c.time} ${name}`);
   else {
     lines.push(name);
-    lines.push(`${when} · ${c.what}`);
+    lines.push(c.compact ? `${c.time} ${c.what}` : `${when} · ${c.what}`);
     if (n === 3) { const extra = [c.proName, c.label].filter(Boolean).join(" · "); if (extra) lines.push(extra); }
   }
   return { lines, title: c.who };
