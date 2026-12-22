@@ -11,7 +11,9 @@ const ICON: Record<QuickActionId, typeof Lock> = { appointment: CalendarPlus, bl
  * Menu "Mais ações" da agenda. Cada item abre o fluxo que já existe (nada novo é gravado aqui).
  * Teclado: Enter/Seta para baixo abre, setas andam, Esc fecha e devolve o foco ao botão. Itens de 44 px.
  */
-export function AgendaQuickActions({ actions, onPick }: { actions: QuickAction[]; onPick: (id: QuickActionId) => void }) {
+export function AgendaQuickActions({ actions: all, onPick }: { actions: QuickAction[]; onPick: (id: QuickActionId) => void }) {
+  // Consulta e bloqueio já têm botão próprio na barra: no menu ficam só as ações que não têm.
+  const actions = all.filter((a) => a.id !== "appointment" && a.id !== "block");
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
