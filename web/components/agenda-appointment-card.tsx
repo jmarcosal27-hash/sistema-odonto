@@ -1,11 +1,11 @@
 "use client";
 
-import { Receipt, Zap } from "lucide-react";
+import { ChevronRight, Receipt, Zap } from "lucide-react";
 import type { Appointment, AppointmentStatus, Professional } from "@/lib/types";
 import { STATUS_LABEL, fmtMin, toMin } from "@/lib/agenda";
 import { cardAria, cardText, linesFor, proColor, proTint } from "@/lib/agenda-card";
 import { laneBox } from "@/lib/agenda-layout";
-import { STATUS_CARD, StatusPopover } from "@/components/agenda-status";
+import { NEXT_ACTION, STATUS_CARD, StatusPopover, STATUS_NEXT } from "@/components/agenda-status";
 import { cx } from "@/components/ui";
 
 export type PlacedAppointment = Appointment & { lane: number; lanes: number };
@@ -15,7 +15,7 @@ export type PlacedAppointment = Appointment & { lane: number; lanes: number };
  * O nome do paciente vem primeiro e não perde espaço para ícones: a situação ocupa 28 px no canto e a comanda só aparece
  * ao passar o mouse/focar (ou, no toque, quando o cartão tem 2 linhas ou mais).
  */
-export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro, colorBy, onOpen, onPick, onCheckout, onDelete }: {
+export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro, colorBy, onOpen, onPick, onAdvance, onCheckout, onDelete }: {
   a: PlacedAppointment;
   /** Nome inteiro do paciente (ou título do compromisso pessoal). */
   who: string;
@@ -29,6 +29,8 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
   colorBy: "pro" | "status";
   onOpen: () => void;
   onPick: (s: AppointmentStatus) => void;
+  /** Avança uma etapa do fluxo (confirmar, chegou, na cadeira, atendido) com um toque. */
+  onAdvance?: () => void;
   /** Presente só com paciente e procedimentos: abre a comanda. */
   onCheckout?: () => void;
   /** Presente só para quem pode excluir (dono e recepção). */
@@ -60,11 +62,18 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
       {!personal && (
         <>
           <div className="absolute right-0.5 top-0.5 z-10"><StatusPopover status={a.status} who={who} onPick={onPick} onDelete={onDelete} onCheckout={onCheckout} /></div>
+          {multi && onAdvance && STATUS_NEXT[a.status] && (
+            <button type="button" onClick={onAdvance} aria-label={`${NEXT_ACTION[a.status]}: ${who}`} title={NEXT_ACTION[a.status]}
+              className={cx("absolute bottom-0.5 right-0.5 z-10 grid size-6 place-items-center rounded border border-brand/40 bg-surface-100 text-brand hover:bg-brand-soft",
+                "after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2")}>
+              <ChevronRight aria-hidden className="size-4" strokeWidth={2.5} />
+            </button>
+          )}
           {canCheckout && (
             <button type="button" onClick={onCheckout} aria-label={`Comanda de ${who}`} title="Comanda"
               className={cx("absolute right-0.5 z-10 grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink",
                 "opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
-                multi ? "bottom-0.5 [@media(hover:none)]:opacity-100" : "top-0.5 right-7",
+                multi ? "bottom-0.5 right-7 [@media(hover:none)]:opacity-100" : "top-0.5 right-7",
                 "after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2")}>
               <Receipt aria-hidden className="size-3.5" strokeWidth={1.75} />
             </button>

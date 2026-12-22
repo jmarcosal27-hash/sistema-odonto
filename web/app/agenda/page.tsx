@@ -33,7 +33,7 @@ import { DEFAULT_PREFS, PREFS_KEY, parsePrefs } from "@/lib/agenda-prefs";
 import { AgendaMiniCalendar } from "@/components/agenda-mini-calendar";
 import { AppointmentForm } from "@/components/appointment-form";
 import { AppointmentCheckout } from "@/components/appointment-checkout";
-import { StatusCheck, proColor } from "@/components/agenda-status";
+import { STATUS_NEXT, StatusCheck, proColor } from "@/components/agenda-status";
 import { AgendaAppointmentCard } from "@/components/agenda-appointment-card";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
 import { RoomsDialog } from "@/components/rooms-dialog";
@@ -213,8 +213,13 @@ export default function Page() {
   const gridCols = gridTemplate(columns.length, minCol);
   const setStatus = async (a: Appointment, s: Appointment["status"]) => {
     if (s === "cancelled" && a.status !== "cancelled" && !(await actions.confirmCancel(a, name(a)))) return;
-    await run(() => api.appointments.setStatus(a.id, s), `${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`);
+    const before = a.status;
+    const ok = await run(async () => { await api.appointments.setStatus(a.id, s); return true; });
+    if (!ok) return;
+    // Desfazer por 6 s: volta à situação anterior (vale para Faltou, Atendido, Cancelar e avanço de etapa).
+    toast(`${name(a)}: ${STATUS_LABEL[s].toLowerCase()}.`, "ok", { action: { label: "Desfazer", onClick: () => void run(() => api.appointments.setStatus(a.id, before), `${name(a)}: voltou para ${STATUS_LABEL[before].toLowerCase()}.`) } });
   };
+  const advance = (a: Appointment) => { const n = STATUS_NEXT[a.status]; if (n) void setStatus(a, n); };
   
   const apptCard = (a: Appointment & { lane: number; lanes: number }, col: Col) => {
     const who = name(a);
@@ -225,7 +230,7 @@ export default function Page() {
     const canCheckout = a.kind !== "personal" && !!a.patientId && !!a.procedures?.length;
     return (
       <AgendaAppointmentCard key={a.id} a={a} who={who} what={what} pro={proOf(a.professionalId)} top={top} height={height} showPro={col.mode === "all"} colorBy={colorBy}
-        onOpen={() => setForm({ editing: a })} onPick={(s) => void setStatus(a, s)}
+        onOpen={() => setForm({ editing: a })} onPick={(s) => void setStatus(a, s)} onAdvance={() => advance(a)}
         onCheckout={canCheckout ? () => setCheckout(a) : undefined} onDelete={actions.canDelete ? () => void actions.remove(a) : undefined} />
     );
   };
@@ -329,7 +334,7 @@ export default function Page() {
             <AgendaMonth date={day} appts={live} nameOf={name} onOpenDay={(d) => go({ view: "day", date: d })}
               markers={(d) => [...holidaysOnDate(d, db.holidays).map((h) => (h.closed ? `${h.label} (fechado)` : h.label)), ...(() => { const n = birthdaysOnDay(d, everyone(d), db.patients).length; return n ? [`${n} ${n === 1 ? "aniversariante" : "aniversariantes"}`] : []; })()]} />
           )}
-          {mode === "program" && <AgendaProgram date={day} appts={live} nameOf={name} whatOf={whatOf} pros={db.professionals} rooms={db.rooms} onOpen={(a) => setForm({ editing: a })} />}
+          {mode === "program" && <AgendaProgram date={day} appts={live} nameOf={name} whatOf={whatOf} pros={db.professionals} rooms={db.rooms} onOpen={(a) => setForm({ editing: a })} onAdvance={advance} />}
           {(mode === "day" || mode === "week") && dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
           {(mode === "day" || mode === "week") && !dayEmpty && total === 0 && (
             <p role="status" className="border-b border-border px-4 py-3 text-center text-sm text-ink-muted">
