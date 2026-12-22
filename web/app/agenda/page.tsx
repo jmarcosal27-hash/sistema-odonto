@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Lock, Minus, Plus, Search, Settings2, SlidersHorizontal, Armchair, UserCog, UserRound, Zap } from "lucide-react";
 import { api, isReadOnly, useDb, useRemoteState } from "@/lib/store";
@@ -293,9 +293,17 @@ export default function Page() {
       <div className="space-y-1.5 text-xs">
         <p className="text-sm font-semibold">Legenda</p>
         {STATUS_ORDER.filter((s) => s !== "cancelled").map((s) => <p key={s} className="flex items-center gap-2"><StatusCheck status={s} />{STATUS_LABEL[s]}</p>)}
-        <p className="text-ink-muted">Use o botão › do cartão (ou o ícone de situação) para avançar. A barra lateral do cartão é a cor do profissional. Atalhos: N novo, T hoje, ← → período, D dia, S semana, M mês, P programação.</p>
+        <p className="text-ink-muted">Use o botão › do cartão (ou o ícone de situação) para avançar. A barra lateral do cartão é a cor do profissional.</p>
         <p className="flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm border border-border-strong" style={{ backgroundImage: HATCH }} />Horário bloqueado</p>
         <p className="flex items-center gap-2"><Zap aria-hidden className="size-3.5 text-warning" />Encaixe (marcado sobre outro horário)</p>
+      </div>
+      <div className="hidden text-xs xl:block">
+        <p className="text-sm font-semibold">Atalhos</p>
+        <dl className="mt-1 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1">
+          {([["N", "Nova consulta"], ["T", "Hoje"], ["← →", "Período anterior / próximo"], ["D S M P", "Dia, Semana, Mês, Programação"]] as const).map(([k, v]) => (
+            <Fragment key={k}><dt><kbd className="rounded border border-border-strong bg-surface-200 px-1.5 py-0.5 font-mono text-[11px]">{k}</kbd></dt><dd className="text-ink-muted">{v}</dd></Fragment>
+          ))}
+        </dl>
       </div>
       <AgendaFiltersPanel value={filters} onChange={setFilters} rooms={db.rooms} procedures={procedureOptions(db.appointments)} hiddenProfessionals={hidden.size} results={total} />
       <div className="border-t border-border pt-2">
