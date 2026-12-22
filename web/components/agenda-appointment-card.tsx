@@ -54,7 +54,7 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
           personal ? "border-ink-muted bg-surface-300" : !tinted && colorBy === "status" && STATUS_CARD[a.status],
           a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
         {text.lines.map((line, i) => (
-          <span key={i} className={cx("block truncate leading-4", i === 0 ? "text-xs font-semibold" : "text-[11px] text-ink-muted", tinted && (i === 0 ? "!text-[#111827]" : "!text-[#374151]"), a.status === "no_show" && "line-through", a.status === "no_show" && i === 0 && !tinted && "text-ink-muted")}>
+          <span key={i} className={cx("block truncate leading-4", i === 0 ? "text-xs font-semibold" : "text-xs text-ink", tinted && (i === 0 ? "!text-[#111827]" : "!text-[#374151]"), a.status === "no_show" && "line-through", a.status === "no_show" && i === 0 && !tinted && "text-ink-muted")}>
             {i === 0 && a.forced && <><Zap aria-hidden className="mr-0.5 inline size-3 text-warning" /><span className="sr-only">Encaixe. </span></>}{line}
           </span>
         ))}
@@ -70,7 +70,7 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
             </button>
           )}
           {canCheckout && (
-            <button type="button" onClick={onCheckout} aria-label={`Comanda de ${who}`} title="Comanda"
+            <button type="button" onClick={onCheckout} aria-label={`Fechar e receber: ${who}`} title="Fechar e receber"
               className={cx("absolute right-0.5 z-10 grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink",
                 "opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
                 multi ? "bottom-0.5 right-7 [@media(hover:none)]:opacity-100" : "top-0.5 right-7",

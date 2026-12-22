@@ -7,7 +7,7 @@ import { programRange } from "@/lib/agenda-navigation";
 import { shiftDay } from "@/lib/holidays";
 import { dateLong } from "@/lib/format";
 import { cx } from "@/components/ui";
-import { NEXT_ACTION, STATUS_NEXT } from "@/components/agenda-status";
+import { NEXT_ACTION, STATUS_NEXT, StatusCheck } from "@/components/agenda-status";
 
 /**
  * Programação: lista cronológica dos próximos 14 dias, agrupada por data, com grupo próprio para "sem horário".
@@ -55,7 +55,7 @@ function Row({ a, when, nameOf, whatOf, pros, rooms, onOpen, onAdvance }: { onAd
       <button type="button" onClick={() => onOpen(a)} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-border px-3 py-1.5 text-left hover:bg-surface-300">
         <span className="w-24 shrink-0 text-xs tabular-nums text-ink-muted">{when}</span>
         <span className="min-w-0 flex-1 basis-40"><span className="block truncate text-sm font-semibold">{nameOf(a)}</span><span className="block truncate text-xs text-ink-muted">{detail}</span></span>
-        <span className={cx("shrink-0 text-xs", a.status === "no_show" && "line-through")}>{STATUS_LABEL[a.status]}{a.forced ? " · encaixe" : ""}</span>
+        <span className={cx("inline-flex shrink-0 items-center gap-1 text-xs", a.status === "no_show" && "line-through")}><StatusCheck status={a.status} className="size-3.5" />{STATUS_LABEL[a.status]}{a.forced ? " · encaixe" : ""}</span>
       </button>
       {onAdvance && STATUS_NEXT[a.status] && (
         <button type="button" onClick={() => onAdvance(a)} aria-label={`${NEXT_ACTION[a.status]}: ${nameOf(a)}`}

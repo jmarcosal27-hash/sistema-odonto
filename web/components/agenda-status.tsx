@@ -14,7 +14,7 @@ export const STATUS_NEXT: Partial<Record<AppointmentStatus, AppointmentStatus>> 
 
 /** Rótulo da próxima ação no menu da situação (e para leitor de tela). */
 export const NEXT_ACTION: Partial<Record<AppointmentStatus, string>> = {
-  to_confirm: "Confirmar", confirmed: "Marcou chegada", waiting: "Iniciar atendimento", in_service: "Concluir",
+  to_confirm: "Confirmar", confirmed: "Marcar chegada", waiting: "Iniciar atendimento", in_service: "Concluir",
 };
 
 // Cor do profissional e fundo do bloco moraram aqui; agora ficam em lib/agenda-card.ts (puro e testado). Re-exportados para não quebrar quem importa daqui.

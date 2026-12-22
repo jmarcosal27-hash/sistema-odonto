@@ -360,7 +360,7 @@ export default function Page() {
           {(mode === "day" || mode === "week") && dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
           {(mode === "day" || mode === "week") && !dayEmpty && total === 0 && (
             <p role="status" className="border-b border-border px-4 py-3 text-center text-sm text-ink-muted">
-              {mode === "day" ? "Nenhuma consulta neste dia." : "Nenhuma consulta nesta semana."} Clique num horário livre ou em <strong className="text-ink">Adicionar</strong> para marcar.
+              {mode === "day" ? "Nenhuma consulta neste dia." : "Nenhuma consulta nesta semana."} Clique num horário livre ou em <strong className="text-ink">Nova consulta</strong> para marcar.
               {!hasPros && " Para ver uma coluna por dentista, cadastre-os em Profissionais → Gerenciar."}
             </p>
           )}
@@ -395,7 +395,7 @@ export default function Page() {
                 <div className="relative">
                   <div className="grid" style={{ gridTemplateColumns: gridCols, height: (END - START) * hourPx }}>
                     <div className="sticky left-0 z-40 bg-surface-200">
-                      {hours.map((h) => <span key={h} className={cx("absolute right-2 text-xs text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${h}:00`}</span>)}
+                      {hours.map((h) => <span key={h} className={cx("absolute right-2 text-xs text-ink-muted tabular-nums", h > START ? "-translate-y-1/2" : "top-1")} style={h > START ? { top: (h - START) * hourPx } : undefined}>{`${String(h).padStart(2, "0")}:00`}</span>)}
                     </div>
                     {columns.map(({ id, date: d, col }) => {
                       const placed = layoutLanes(colAppts(d, col).filter((a) => a.time).map((a) => ({ ...a, start: toMin(a.time!), end: toMin(a.time!) + a.durationMinutes })));

@@ -49,7 +49,7 @@ export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, 
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={AGENDA_VIEWS} />
         <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" /><span className="max-sm:sr-only">Bloquear</span></Button>
-        <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Adicionar</Button>
+        <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Nova consulta</Button>
         {more}
       </div>
     </div>
