@@ -107,7 +107,7 @@ Tempo estimado: 40 a 60 minutos. Marque cada item. Se algo não bater com o "Esp
 
 - Página pública de agendamento online: não existe (`/agendar/...` dá 404). Só a regra está no código.
 - Envio automático de confirmação por WhatsApp: não existe (só base simulada, sem tela). Atenção: a aba **Confirmar** (`/agenda/confirmar`) já tinha, desde antes, o botão manual que abre o WhatsApp; isso não é novidade nem automação.
-- Pareamento da TV em outro aparelho: não existe.
+- Pareamento da TV em outro aparelho: **existe só no código** (precisa da migration `20261225000001_tv_pareamento.sql`, não aplicada). No modo demonstração, `/agenda/chamada` mostra o cartão "TV em outro aparelho" avisando que precisa da conta na nuvem, e `/painel-tv` mostra a mesma explicação. Teste real só em banco de TESTE: ver `web/supabase/tests/tv_pareamento.sql` e o passo 11.
 
 ## 9b. Rodada de design (Impeccable): passos novos na /agenda
 
@@ -135,7 +135,15 @@ npm run build           # "Compiled successfully"
 
 ## 11. Nuvem (só depois, em banco de TESTE)
 
-As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002`. Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
+As migrations nunca foram executadas. Ordem: `20261222000001` → `02` → `03` → `04` → `20261223000001` → `20261224000001` → `20261224000002` → `20261225000001` (TV). Depois, repita 2, 5, 7 e 8 logado numa clínica de teste e confira, com dois usuários, que uma clínica não enxerga a outra e que recepção/financeiro não entram em `/estoque`.
+
+Pareamento da TV (depois da migration `20261225000001`, em banco de TESTE; antes rode `web/supabase/tests/tv_pareamento.sql`):
+1. Num segundo aparelho (ou aba anônima), abra `/painel-tv` sem entrar na conta: deve mostrar um código `ABCD-EFGH` grande.
+2. Na recepção (dono ou recepção): Agenda → Chamada → "TV em outro aparelho": digite o código e dê nome. A TV passa a mostrar "Aguardando chamadas".
+3. Marque um paciente como "Aguardando" e clique em Chamar: em até 3 segundos a TV mostra só o nome reduzido (ou a senha) e o local.
+4. Digite um código errado: "Código inválido ou vencido". Depois de 10 erros seguidos, bloqueia por alguns minutos.
+5. Dentista e financeiro não veem o cartão. "Desconectar": a TV volta a mostrar um código novo.
+6. Confira que a TV nunca mostra telefone, CPF, procedimento ou observação.
 
 ## Relatando problemas
 

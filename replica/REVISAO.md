@@ -64,6 +64,8 @@ Rodada final (sem nova reavaliação): `f5d44a0` avançar em cartão curto, desf
 
 Terceira avaliação (26/36, igual): corrigidos depois dela F2 (grade abre na 1ª consulta do dia aberto), F1 parcial (banner de uma linha), abas do celular sem corte, F4 (Mês no celular com ícones de situação), F6 (botão "Cadastrar dentistas"), F9 (dica de rolagem da Semana), alvo de 44 px no "cancelado". Não feitos de propósito: F5 (painel já é recolhível e lembra a escolha), F8 (o formulário já avisa o conflito ao escolher o horário; a revisão não abriu o formulário). Commit `be8f595` e o seguinte.
 
+**Pareamento da TV (outro aparelho):** `/painel-tv` pública (sem login) mostra um código de 8 símbolos; a recepção digita em Chamada → "TV em outro aparelho"; a TV consulta a cada 3 s e recebe só as chamadas públicas. Segurança: segredo só na TV (o banco guarda o SHA-256), código vale 10 min e uma vez, 10 erros bloqueiam o usuário por 10 min, máx. 5 TVs por clínica, TV não lê tabela nenhuma (só 2 funções), chamadas somem em 2 h. Migration `20261225000001_tv_pareamento.sql` (NÃO aplicada) e teste `web/supabase/tests/tv_pareamento.sql` (NÃO executado). Risco conhecido: quem não tem login pode pedir códigos e encher a fila de 500 pendentes por até 10 min (nega pareamento, não vaza dado).
+
 ## Decisões que eu tomei (as 8 perguntas abertas do Codex, respostas recomendadas)
 
 1. **Cor do cartão:** fundo pela situação + barra lateral do profissional; a cor manual (WP-08) substitui só o fundo; o ícone de situação continua. ✔ feito.
