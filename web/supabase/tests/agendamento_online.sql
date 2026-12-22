@@ -108,12 +108,15 @@ begin
   begin
     update online_booking_settings set published_professional_ids = array[pro_other] where clinic_id = c;
     raise exception 'esperava recusar profissional de outra clínica';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'esperava recusar profissional de outra clínica' then raise; end if; end;
 
   -- anon não tem acesso às tabelas, só às três funções
-  if has_table_privilege('anon', 'online_booking_settings', 'select') or has_table_privilege('anon', 'online_requests', 'select') or has_table_privilege('anon', 'appointments', 'select') then
-    raise exception 'anon não pode ler tabelas';
+  if has_table_privilege('anon', 'online_booking_settings', 'select') or has_table_privilege('anon', 'online_requests', 'select') then
+    raise exception 'anon não pode ler as tabelas do agendamento online';
   end if;
+  -- tabelas internas: o anônimo pode ter o privilégio padrão do Supabase, mas a RLS tem de estar ligada e nenhuma política pode servir a ele
+  if exists (select 1 from pg_class where relname in ('appointments', 'patients', 'time_blocks') and relnamespace = 'public'::regnamespace and not relrowsecurity) then raise exception 'RLS desligada em tabela interna'; end if;
+  if exists (select 1 from pg_policies where schemaname = 'public' and tablename in ('appointments', 'patients', 'time_blocks') and ('anon' = any(roles) or 'public' = any(roles)) and qual is not null and qual !~* 'is_member|has_role|can_write') then raise exception 'política aberta em tabela interna'; end if;
   if not has_function_privilege('anon', 'online_book(text,text,text,text,text,uuid,date,text)', 'execute') then raise exception 'anon precisa executar online_book'; end if;
 
   raise notice 'ok agendamento_online';

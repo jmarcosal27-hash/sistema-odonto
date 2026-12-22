@@ -24,16 +24,16 @@ begin
   exception when unique_violation then null; end;
   -- pessoal, agendamento de outra clínica: recusados
   begin insert into confirmation_jobs (clinic_id, appointment_id, key, due_at) values (c, a_pers, 'x1', now()); raise exception 'pessoal aceito';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'pessoal aceito' then raise; end if; end;
   begin insert into confirmation_jobs (clinic_id, appointment_id, key, due_at) values (c, a_other, 'x2', now()); raise exception 'outra clínica aceita';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'outra clínica aceita' then raise; end if; end;
   -- recusou / sem registro: recusados
   update appointments set patient_id = p_no where id = a_ok;
   begin insert into confirmation_jobs (clinic_id, appointment_id, key, due_at) values (c, a_ok, 'x3', now()); raise exception 'recusou e foi aceito';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'recusou e foi aceito' then raise; end if; end;
   update appointments set patient_id = p_unk where id = a_ok;
   begin insert into confirmation_jobs (clinic_id, appointment_id, key, due_at) values (c, a_ok, 'x4', now()); raise exception 'sem registro foi aceito';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'sem registro foi aceito' then raise; end if; end;
   update appointments set patient_id = p_ok where id = a_ok;
 
   -- remarcou: a pendente vira superseded
@@ -42,11 +42,11 @@ begin
   if st <> 'superseded' then raise exception 'remarcar deveria substituir, ficou %', st; end if;
   -- encerrada não volta a andar
   begin update confirmation_jobs set status = 'pending' where id = j; raise exception 'tarefa encerrada reviveu';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'tarefa encerrada reviveu' then raise; end if; end;
   -- identidade imutável
   insert into confirmation_jobs (clinic_id, appointment_id, key, due_at) values (c, a_ok, a_ok::text || '|' || d::text || '|10:00', now()) returning id into j;
   begin update confirmation_jobs set key = 'outra' where id = j; raise exception 'chave mudou';
-  exception when sqlstate 'P0001' then null; end;
+  exception when sqlstate 'P0001' then if sqlerrm = 'chave mudou' then raise; end if; end;
   -- cancelou a consulta: a pendente vira cancelled
   update appointments set status = 'cancelled' where id = a_ok;
   select status into st from confirmation_jobs where id = j;

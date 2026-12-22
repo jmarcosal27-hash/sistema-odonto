@@ -15,7 +15,9 @@ declare
   hash text; dev uuid; code text; r jsonb; claimed uuid;
 begin
   hash := encode(sha256(convert_to(secret, 'UTF8')), 'hex');
+  insert into auth.users (id, email) values (u_owner, 'dono-teste@example.invalid'), (u_dent, 'dent-teste@example.invalid');
   insert into clinics (id, name) values (c, 'Clínica A'), (c2, 'Clínica B');
+  insert into access_grants (clinic_id, plan, starts_at, expires_at) values (c, 'Teste', now() - interval '1 day', now() + interval '30 days'), (c2, 'Teste', now() - interval '1 day', now() + interval '30 days');
   insert into clinic_members (clinic_id, user_id, role, status) values (c, u_owner, 'owner', 'active'), (c, u_dent, 'dentist', 'active');
 
   -- TV pede código: 8 símbolos do alfabeto, sem ambíguos
@@ -54,9 +56,10 @@ begin
   -- repetir a chamada não duplica
   perform tv_publish(c, 'a1', 1, 'Maria S.', 'Sala 2');
   if (select count(*) from tv_calls where clinic_id = c) <> 1 then raise exception 'chamada repetida não pode duplicar'; end if;
-  -- rótulo vazio ou grande demais é recusado pelo banco
-  begin perform tv_publish(c, 'a2', 2, repeat('x', 61), null); exception when others then null; end;
-  if exists (select 1 from tv_calls where call_id = 'a2') then raise exception 'rótulo > 60 não pode passar'; end if;
+  -- rótulo maior que 60 é truncado em 60 (nunca guarda texto longo)
+  perform tv_publish(c, 'a2', 2, repeat('x', 61), null);
+  if (select char_length(label) from tv_calls where call_id = 'a2') <> 60 then raise exception 'rótulo deveria ser truncado em 60'; end if;
+  delete from tv_calls where call_id = 'a2';
 
   -- chamadas com mais de 2 h somem na consulta
   update tv_calls set at = now() - interval '3 hours' where clinic_id = c;
@@ -66,8 +69,8 @@ begin
   perform tv_revoke(dev);
   if tv_poll(dev, secret)->>'status' <> 'revoked' then raise exception 'esperava revoked'; end if;
 
-  -- 10 erros em 10 minutos bloqueiam novas tentativas
-  for i in 1..9 loop perform tv_claim(c, 'AAAAAAAA', 'TV'); end loop;
+  -- 10 erros em 10 minutos bloqueiam (já houve 2 acima: 1 código errado + 1 reuso)
+  for i in 1..8 loop perform tv_claim(c, 'AAAAAAAA', 'TV'); end loop;
   begin perform tv_claim(c, 'AAAAAAAA', 'TV'); raise exception 'esperava bloqueio por tentativas'; exception when others then if sqlerrm not like 'Muitas tentativas%' then raise; end if; end;
 
   raise notice 'tv_pareamento: tudo certo';

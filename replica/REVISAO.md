@@ -117,3 +117,8 @@ Rodados ao final de **cada** pacote, e de novo no fim:
 - O servidor de desenvolvimento que eu iniciei (porta 3010) foi encerrado.
 - Falha minha, já corrigida: o commit do WP-17 saiu com um erro de tipo (a verificação rodou, mas a cadeia de comandos continuou); o commit seguinte `fe945ba` corrige e `tsc` está limpo.
 - Itens de MCP (listar filtros, lembrete/evento, relatório) não foram feitos em nenhum pacote.
+
+
+## Publicação (2026-12-22)
+
+As 11 migrations 20261222000001 a 20261227000002 foram testadas num projeto Supabase de teste vazio (os 3 testes SQL de TV, agendamento online e confirmações passaram) e depois aplicadas em produção, uma por vez. O teste achou 3 erros que foram corrigidos antes: (1) o banco não bloqueia feriado, então `online_book` passou a recusar dia fechado por conta própria; (2) `appointments.procedures` exige `price_cents`/`duration_minutes` (a reserva online gravava em camelCase e falharia em produção); (3) o papel `anon` recebe EXECUTE por padrão, então as funções só-de-recepção tiveram o acesso anônimo revogado. Não testado: telas contra o banco real, celular físico, Playwright. O projeto de teste (SmillicOS-teste-migrations) pode ser apagado no painel do Supabase.

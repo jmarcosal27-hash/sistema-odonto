@@ -164,6 +164,11 @@ begin
   if start_ts < now_local + make_interval(hours => s.min_notice_hours) then return jsonb_build_object('ok', false, 'message', 'Horário com antecedência insuficiente.'); end if;
   if start_ts > now_local + make_interval(days => s.max_days_ahead) then return jsonb_build_object('ok', false, 'message', 'Data além do período disponível.'); end if;
 
+  -- feriado/recesso fechado: o gatilho da agenda não bloqueia feriado (é regra do app), então o público é barrado aqui
+  if exists (select 1 from clinic_holidays h where h.clinic_id = s.clinic_id and h.date = p_date and h.closed) then
+    return jsonb_build_object('ok', false, 'message', 'Horário indisponível. Escolha outro dia.');
+  end if;
+
   -- limites contra abuso (por clínica; o PostgREST não dá IP confiável aqui)
   select count(*) into n from online_requests where clinic_id = s.clinic_id and created_at > now() - interval '1 hour';
   if n >= 40 then return jsonb_build_object('ok', false, 'message', 'Muitos pedidos agora. Tente mais tarde ou ligue para a clínica.'); end if;
@@ -187,7 +192,7 @@ begin
   begin
     insert into appointments (clinic_id, patient_id, kind, date, time, duration_minutes, status, notes, professional_id, procedures)
       values (s.clinic_id, pat, 'consultation', p_date, p_time::time, dur, 'to_confirm', 'Solicitado pelo agendamento online', p_professional,
-              jsonb_build_array(jsonb_build_object('name', p_procedure, 'priceCents', 0, 'durationMinutes', dur)))
+              jsonb_build_array(jsonb_build_object('name', p_procedure, 'price_cents', 0, 'duration_minutes', dur)))
       returning id into appt;
   exception when sqlstate 'P0001' then
     -- gatilho de disponibilidade: expediente, feriado, bloqueio ou horário ocupado. O cadastro novo criado acima é desfeito junto (mesma transação).
