@@ -235,11 +235,10 @@ export default function Page() {
     );
   };
 
-  const filterPanel = (
-    <Card className={cx("space-y-4 p-3", showFilters ? "block" : "hidden", "xl:block")}>
-      <div>
-        <label htmlFor="busca-agenda" className="mb-1 flex items-center gap-1 text-sm font-semibold"><Search aria-hidden className="size-4" />Buscar agendamento</label>
-        <Input id="busca-agenda" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nome ou telefone" />
+  const searchBox = (id: string) => (
+    <>
+        <label htmlFor={id} className="mb-1 flex items-center gap-1 text-sm font-semibold"><Search aria-hidden className="size-4" />Buscar agendamento</label>
+        <Input id={id} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nome ou telefone" />
         {query.trim().length >= 2 && (
           <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto" aria-live="polite" aria-label="Resultados da busca">
             {matches.map((a) => (
@@ -253,7 +252,12 @@ export default function Page() {
             {!matches.length && <li className="px-2 text-xs text-ink-muted">Nenhum agendamento encontrado.</li>}
           </ul>
         )}
-      </div>
+    </>
+  );
+
+  const filterPanel = (
+    <Card className={cx("space-y-4 p-3", showFilters ? "block" : "hidden", "xl:block")}>
+      <div className="hidden xl:block">{searchBox("busca-agenda")}</div>
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Profissionais</h2>
@@ -315,16 +319,17 @@ export default function Page() {
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
       <AgendaToolbar side={side} dateInHeader={mode === "day"} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
-        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())}
+        onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())} date={day} onPickDate={setDay}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
       <div className={cx("grid grid-cols-[minmax(0,1fr)] gap-3", side && "xl:grid-cols-[232px_minmax(0,1fr)]")}>
         <div className={cx("space-y-3 xl:max-h-[calc(100dvh-9.5rem)] xl:overflow-y-auto xl:pr-1", !side && "xl:hidden")}>
           <AgendaMiniCalendar month={month} day={day} count={(d) => everyone(d).length} onSelect={setDay} onShift={shiftMonth} />
-          <button type="button" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}
-            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-border-strong text-sm font-semibold xl:hidden">
-            <SlidersHorizontal aria-hidden className="size-4" />Profissionais, busca e legenda
-          </button>
+          <div className="flex items-start gap-2 xl:hidden">
+            <div className="min-w-0 flex-1 [&>label]:sr-only">{searchBox("busca-agenda-m")}</div>
+            <button type="button" aria-expanded={showFilters} aria-label="Profissionais, filtros e legenda" title="Profissionais, filtros e legenda" onClick={() => setShowFilters((v) => !v)}
+              className="grid size-11 shrink-0 place-items-center rounded-md border border-border-strong"><SlidersHorizontal aria-hidden className="size-4" /></button>
+          </div>
           {filterPanel}
         </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, Plus } from "lucide-react";
 import { Button, Segmented } from "@/components/ui";
 import { AgendaTabs } from "@/components/agenda-tabs";
@@ -11,7 +11,7 @@ import { AGENDA_VIEWS, type AgendaView } from "@/lib/agenda-navigation";
  * Barra única da agenda: abas, navegação, título, visão e ações na mesma linha (quebra em duas só em telas estreitas).
  * Antes eram duas linhas (abas + barra dentro do cartão), o que escondia horários em notebooks.
  */
-export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more }: {
+export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, view, onView, onPrev, onNext, onToday, onBlock, onNew, more, date, onPickDate }: {
   side: boolean;
   /** A data já está no cabeçalho da página (visão Dia em tela larga): a barra mostra só a contagem. */
   dateInHeader?: boolean;
@@ -27,7 +27,12 @@ export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, 
   onNew: () => void;
   /** Menu de ações extras, ao lado de Adicionar. */
   more?: ReactNode;
+  /** Dia atual (yyyy-mm-dd) e seletor de data nativo para telas sem mini-calendário (celular e tablet). */
+  date?: string;
+  onPickDate?: (iso: string) => void;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const open = () => { const el = picker.current; if (!el) return; try { el.showPicker(); } catch { el.focus(); el.click(); } };
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:justify-start">
       <AgendaTabs compact />
@@ -37,10 +42,10 @@ export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, 
         <button type="button" onClick={onToday} title="Atalho: T" aria-keyshortcuts="T" className="h-10 [@media(pointer:coarse)]:h-11 rounded-md border border-border-strong px-3 text-xs font-semibold hover:bg-surface-300">Hoje</button>
         <button type="button" aria-label="Próximo" onClick={onNext} className="grid size-10 [@media(pointer:coarse)]:size-11 place-items-center rounded-md hover:bg-surface-300"><ChevronRight className="size-4" /></button>
       </div>
-      <h2 className="order-last w-full text-center text-sm font-semibold text-ink first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite"><span className={dateInHeader ? "md:sr-only" : undefined}>{label}</span> <span className="font-normal text-ink-muted"><span aria-hidden className={dateInHeader ? "md:hidden" : undefined}>· </span>{plural(total, "compromisso", "compromissos")}</span></h2>
+      <h2 className="order-last w-full text-center text-sm font-semibold text-ink first-letter:uppercase sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-48 sm:truncate sm:text-left" aria-live="polite"><span className={dateInHeader ? "md:sr-only" : undefined}>{onPickDate && date ? (<><button type="button" onClick={open} aria-label={`${label}. Escolher outra data`} className="inline-flex min-h-11 items-center rounded-md px-2 underline decoration-dotted underline-offset-4 hover:bg-surface-300 xl:min-h-0 xl:pointer-events-none xl:px-0 xl:no-underline">{label}</button><input ref={picker} type="date" tabIndex={-1} aria-hidden value={date} onChange={(e) => e.target.value && onPickDate(e.target.value)} className="pointer-events-none absolute size-0 opacity-0" /></>) : label}</span> <span className="font-normal text-ink-muted"><span aria-hidden className={dateInHeader ? "md:hidden" : undefined}>· </span>{plural(total, "compromisso", "compromissos")}</span></h2>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Segmented size="sm" label="Visualização" value={view} onChange={onView} options={AGENDA_VIEWS} />
-        <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" />Bloquear</Button>
+        <Button size="sm" variant="secondary" onClick={onBlock}><Lock aria-hidden className="size-4" /><span className="max-sm:sr-only">Bloquear</span></Button>
         <Button size="sm" title="Nova consulta (atalho N)" aria-keyshortcuts="N" onClick={onNew}><Plus aria-hidden className="size-4" />Adicionar</Button>
         {more}
       </div>
