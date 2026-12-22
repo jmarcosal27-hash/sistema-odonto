@@ -13,7 +13,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((text: string, tone: Toast["tone"] = "ok", opts?: Opts) => {
     const id = Date.now() + Math.random();
     setItems((x) => [...x, { id, text, tone, action: opts?.action }]);
-    setTimeout(() => drop(id), opts?.ms ?? (opts?.action ? 6000 : 3500));
+    setTimeout(() => drop(id), opts?.ms ?? (opts?.action ? 9000 : 3500));
   }, [drop]);
   return (
     <Ctx.Provider value={push}>

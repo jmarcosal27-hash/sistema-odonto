@@ -57,7 +57,7 @@ function Row({ a, when, nameOf, whatOf, pros, rooms, onOpen, onAdvance }: { onAd
         <span className="min-w-0 flex-1 basis-40"><span className="block truncate text-sm font-semibold">{nameOf(a)}</span><span className="block truncate text-xs text-ink-muted">{detail}</span></span>
         <span className={cx("inline-flex shrink-0 items-center gap-1 text-xs", a.status === "no_show" && "line-through")}><StatusCheck status={a.status} className="size-3.5" />{STATUS_LABEL[a.status]}{a.forced ? " · encaixe" : ""}</span>
       </button>
-      {onAdvance && STATUS_NEXT[a.status] && (
+      {onAdvance && a.kind !== "personal" && STATUS_NEXT[a.status] && (
         <button type="button" onClick={() => onAdvance(a)} aria-label={`${NEXT_ACTION[a.status]}: ${nameOf(a)}`}
           className="min-h-11 shrink-0 rounded-md border border-brand/40 px-3 text-xs font-semibold text-brand hover:bg-brand-soft">{NEXT_ACTION[a.status]}</button>
       )}

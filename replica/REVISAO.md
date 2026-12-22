@@ -54,7 +54,11 @@ Crítica salva em `web/.impeccable/critique/` (22/36, 30 achados, nenhum P0). Co
 - `dc33041` faixa "agora na clínica" no Dia de hoje (F21), regra em `lib/agenda-now.ts` com teste.
 - `9efc2a5` menu Mais sem itens repetidos, banner mais curto no celular (F23, F16).
 
-Não feito: barra em duas faixas (F3), mover o banner de onboarding, cartão cancelado visível, atalhos de visão, ordem de Tab da grade (F19), agrupar por sala. A faixa "agora" só foi validada pelo teste unitário, não visualmente com dados de hoje. O `npm run build` passou depois destas mudanças.
+- `a273997` barra em duas faixas, agrupar por sala, cancelados com botão, atalhos D/S/M/P, ordem do Tab, banner de uma linha.
+- `11bdde1` polimento: eixo 09:00, vocabulário (Marcar chegada, Nova consulta, Fechar e receber), ícone na Programação, dicas nas abas, mini-calendário maior.
+- Correção da reavaliação: data do cabeçalho errada ao navegar (regressão minha), "Marcar chegada" em compromisso pessoal, desfazer de 9 s.
+
+Reavaliação: **26/36** (era 22/36). Abertos (ver snapshot em `web/.impeccable/critique/`): cromo do celular (grade começa ~620 px), avançar em cartão curto, pausa do desfazer, três buscas e painel misto, três rolagens aninhadas, atalhos só na legenda, Semana ainda corta texto, mini-calendário com 42 paradas de Tab, Mês sem situação, aba ativa só por fundo, somente leitura na grade. `npm run build` passou. A faixa "agora" só foi validada por teste unitário.
 
 ## Decisões que eu tomei (as 8 perguntas abertas do Codex, respostas recomendadas)
 

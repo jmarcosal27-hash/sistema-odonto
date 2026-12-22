@@ -334,7 +334,7 @@ export default function Page() {
   return (
     // A largura total vem do <main> (shell.tsx usa max-w-none na agenda).
     <div className="w-full space-y-2">
-      <AgendaToolbar side={side} dateInHeader={mode === "day"} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
+      <AgendaToolbar side={side} dateInHeader={mode === "day" && day === todayISO()} onToggleSide={() => setSide((v) => !v)} label={label} total={total} view={mode} onView={setView}
         onPrev={() => setDay(shiftPeriod(mode, day, -1))} onNext={() => setDay(shiftPeriod(mode, day, 1))} onToday={() => setDay(todayISO())} cancelled={hiddenCancelled} onShowCancelled={() => setFilters((f) => ({ ...f, showCancelled: true }))} date={day} onPickDate={setDay}
         onBlock={() => setBlockForm({ date: day })} onNew={() => setForm({ preset: { date: day } })}
         more={<AgendaQuickActions actions={quickActions({ access: { treatments: canAccess(role, "/atendimentos"), sales: canAccess(role, "/vendas") }, readOnly: isReadOnly(db) })} onPick={pickAction} />} />
