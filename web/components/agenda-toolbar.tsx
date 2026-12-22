@@ -40,7 +40,7 @@ export function AgendaToolbar({ side, dateInHeader, onToggleSide, label, total, 
   const open = () => { const el = picker.current; if (!el) return; try { el.showPicker(); } catch { el.focus(); el.click(); } };
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:justify-start">
-      <div className="flex basis-full justify-center sm:justify-start"><AgendaTabs compact /></div>
+      <div className="flex min-w-0 max-w-full basis-full justify-center sm:justify-start"><AgendaTabs compact /></div>
       <div className="flex items-center gap-1">
         <button type="button" aria-label={side ? "Ocultar calendário e configurações" : "Mostrar calendário e configurações"} aria-expanded={side} title={side ? "Ocultar painel" : "Mostrar painel"} onClick={onToggleSide} className="hidden size-10 place-items-center rounded-md hover:bg-surface-300 xl:grid">{side ? <ChevronsLeft aria-hidden className="size-4" /> : <ChevronsRight aria-hidden className="size-4" />}</button>
         <button type="button" aria-label="Anterior" onClick={onPrev} className="grid size-10 [@media(pointer:coarse)]:size-11 place-items-center rounded-md hover:bg-surface-300"><ChevronLeft className="size-4" /></button>

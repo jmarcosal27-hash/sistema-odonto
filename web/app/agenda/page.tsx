@@ -137,9 +137,11 @@ export default function Page() {
     if (!ready || !scroller.current) return;
     const n = new Date(); const m = n.getHours() * 60 + n.getMinutes();
     let at = m >= START * 60 && m <= END * 60 ? Math.max(0, m / 60 - START - 1) : 8 - START;
-    // Se há consulta hoje antes desse ponto, começa por ela: o dia não pode parecer vazio.
-    const today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-    const first = (db?.appointments ?? []).filter((a) => a.date === today && a.time && a.status !== "cancelled")
+    // Dia aberto (hoje ou outro, via URL): se a 1ª consulta dele vem antes desse ponto, começa por ela; o dia não pode parecer vazio.
+    // Em outro dia que não hoje, a hora atual não serve de referência: começa pela 1ª consulta (ou às 8h).
+    const todayStr = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+    if (day !== todayStr) at = 8 - START;
+    const first = (db?.appointments ?? []).filter((a) => a.date === day && a.time && a.status !== "cancelled")
       .reduce<number | undefined>((acc, a) => { const [h, mm] = a.time!.split(":").map(Number); return Math.min(acc ?? Infinity, h + mm / 60); }, undefined);
     if (first !== undefined) at = Math.max(0, Math.min(at, first - START - 0.25));
     scroller.current.scrollTop = at * hourPx;

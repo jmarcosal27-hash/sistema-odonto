@@ -205,13 +205,13 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
           {db && mounted && progress && !db.profile.onboardingDone && !progress.balloonDismissed && path === "/agenda" && canAccess(role, "/ajustes") && (
-            <div role="region" aria-label="Primeiros passos" className={`mx-4 lg:mx-auto lg:w-[calc(100%-4rem)] ${maxW.replace("max-w-","lg:max-w-")} mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-200 px-4 py-2 shadow-lift`}>
-              <div className="min-w-48 flex-1">
-                <p title="Seis passos rápidos, todos opcionais. Dá para parar e retomar em Ajustes." className="text-sm font-semibold">{progress.done.length ? `Primeiros passos: ${percent(progress)}% concluído` : "Deixe o sistema com a sua cara"}</p>
+            <div role="region" aria-label="Primeiros passos" className={`mx-4 lg:mx-auto lg:w-[calc(100%-4rem)] ${maxW.replace("max-w-","lg:max-w-")} mt-2 flex items-center gap-x-3 rounded-lg border border-border bg-surface-200 px-4 py-1 shadow-lift`}>
+              <div className="min-w-0 flex-1">
+                <p title="Seis passos rápidos, todos opcionais. Dá para parar e retomar em Ajustes." className="truncate text-sm font-semibold">{progress.done.length ? `Primeiros passos: ${percent(progress)}% concluído` : "Deixe o sistema com a sua cara"}</p>
                 
               </div>
-              <button type="button" onClick={() => setOnboard(true)} className="rounded-md bg-brand text-on-brand h-11 px-5 text-sm font-semibold shadow-[var(--so-btn-shine),0_1px_2px_rgba(31,27,46,0.2)] transition-colors duration-200 hover:bg-brand-hover lg:h-9">{progress.done.length ? "Continuar" : "Começar"}</button>
-              <button type="button" onClick={dismissBalloon} className="h-11 rounded-md px-4 text-sm font-semibold text-ink-muted transition-colors duration-150 hover:bg-surface-300 lg:h-9">Agora não</button>
+              <button type="button" onClick={() => setOnboard(true)} className="shrink-0 rounded-md border border-brand text-brand h-11 px-4 text-sm font-semibold transition-colors duration-200 hover:bg-brand-soft lg:h-9">{progress.done.length ? "Continuar" : "Começar"}</button>
+              <button type="button" onClick={dismissBalloon} aria-label="Agora não" className="h-11 shrink-0 rounded-md px-3 text-sm font-semibold text-ink-muted transition-colors duration-150 hover:bg-surface-300 lg:h-9 sm:px-4"><span aria-hidden className="sm:hidden text-lg leading-none">×</span><span className="max-sm:hidden">Agora não</span></button>
             </div>
           )}
 
