@@ -5,6 +5,7 @@
 // replica-backend troque a implementação sem mexer no código das telas.
 
 import { useSyncExternalStore } from "react";
+import { BILLING_ENABLED } from "./billing";
 import type {
   AnamnesisAnswer, AnamnesisQuestion, Certificate, ClinicalNote, CustomDocument, OdontogramTeeth, Medication, Prescription, PrescriptionItem, PrescriptionTemplate, Room,
   Appointment, Db, Expense, Installment, Patient, PatientEvent, PaymentMethod, PlanItem,
@@ -187,6 +188,7 @@ export function useRemoteState(): RemoteState | null {
 export const reloadRemote = refreshRemote;
 
 export function isReadOnly(db: Db) {
+  if (!BILLING_ENABLED) return false;
   return new Date(db.access.expiresAt).getTime() < Date.now();
 }
 

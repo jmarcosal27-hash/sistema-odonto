@@ -122,3 +122,7 @@ Rodados ao final de **cada** pacote, e de novo no fim:
 ## Publicação (2026-12-22)
 
 As 11 migrations 20261222000001 a 20261227000002 foram testadas num projeto Supabase de teste vazio (os 3 testes SQL de TV, agendamento online e confirmações passaram) e depois aplicadas em produção, uma por vez. O teste achou 3 erros que foram corrigidos antes: (1) o banco não bloqueia feriado, então `online_book` passou a recusar dia fechado por conta própria; (2) `appointments.procedures` exige `price_cents`/`duration_minutes` (a reserva online gravava em camelCase e falharia em produção); (3) o papel `anon` recebe EXECUTE por padrão, então as funções só-de-recepção tiveram o acesso anônimo revogado. Não testado: telas contra o banco real, celular físico, Playwright. O projeto de teste (SmillicOS-teste-migrations) pode ser apagado no painel do Supabase.
+
+## Sem cobrança por enquanto (2026-12-22)
+
+A pedido do dono: cobrança e bloqueio por vencimento ficam escondidos. `web/lib/billing.ts` (`BILLING_ENABLED = false`) faz `isReadOnly` devolver sempre false, some a aba "Assinatura" em Ajustes e `/ajustes/conta` só explica. No banco (migration `20261228000001`, já aplicada em produção): as 12 clínicas vencidas ganharam "Cortesia" até 2028-12-31 e `create_clinic` dá 2 anos de "Cortesia". Nada foi apagado (Stripe, planos e a lógica seguem no código). Para voltar a cobrar: `BILLING_ENABLED = true`, apagar as concessões `plan = 'Cortesia'` e restaurar o prazo de 14 dias em `create_clinic`. Pendente de limpar: a pergunta da ajuda "O que acontece se a assinatura vencer?".

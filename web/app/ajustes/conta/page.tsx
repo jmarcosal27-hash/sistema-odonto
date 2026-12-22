@@ -8,8 +8,9 @@ import { REMOTE, supabaseBrowser } from "@/lib/supabase/client";
 import { dateBR } from "@/lib/format";
 import { Button, Card, PageSkeleton, Badge, Modal, Field, Input, PasswordInput, ErrorNote } from "@/components/ui";
 import { useToast } from "@/components/toast";
+import { BILLING_ENABLED } from "@/lib/billing";
 
-export default function Page() {
+function Billing() {
   return <Suspense fallback={<PageSkeleton />}><Account /></Suspense>;
 }
 
@@ -114,4 +115,15 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
       </div>
     </Modal>
   );
+}
+
+export default function Page() {
+  if (!BILLING_ENABLED) return (
+    <div className="mx-auto max-w-xl space-y-3">
+      <Card className="space-y-2 p-5"><h1 className="text-lg font-semibold">Sem cobrança por enquanto</h1>
+        <p className="text-sm text-ink-muted">Seu acesso está liberado e nada vence nesta fase. Quando a cobrança começar, avisaremos antes e nada será apagado.</p>
+        <Link href="/ajustes" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline">Voltar aos ajustes</Link></Card>
+    </div>
+  );
+  return <Billing />;
 }

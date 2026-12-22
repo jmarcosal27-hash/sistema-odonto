@@ -15,6 +15,7 @@ import { OnlineBookingSettings } from "@/components/online-booking-settings";
 import type { Profile } from "@/lib/types";
 import { maskCpf } from "@/lib/format";
 import { logoFromFile } from "@/lib/files";
+import { BILLING_ENABLED } from "@/lib/billing";
 
 const UFS = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
 
@@ -39,7 +40,7 @@ export default function Page() {
       <nav aria-label="Ajustes" className="flex justify-center">
         <ul className="inline-flex rounded-md bg-surface-300 p-1 gap-1">
           <li><Link href="/ajustes" aria-current="page" className="inline-flex h-8 items-center rounded-md bg-surface-200 px-4 text-sm font-semibold shadow-sm">Ajustes</Link></li>
-          <li><Link href="/ajustes/conta" className="inline-flex h-8 items-center rounded-md px-4 text-sm font-semibold text-ink-muted">Assinatura</Link></li>
+          {BILLING_ENABLED && <li><Link href="/ajustes/conta" className="inline-flex h-8 items-center rounded-md px-4 text-sm font-semibold text-ink-muted">Assinatura</Link></li>}
         </ul>
       </nav>
 
