@@ -33,7 +33,7 @@ export function AgendaProgram({ date, appts, nameOf, whatOf, pros, rooms, onOpen
         const untimed = list.filter((a) => !a.time);
         return (
           <section key={d} aria-label={dateLong(d)} className="p-3">
-            <h3 className="mb-2 text-sm font-semibold first-letter:uppercase">{dateLong(d)} <span className="font-normal text-ink-muted">· {list.length}</span></h3>
+            <h3 className="mb-2 text-sm font-semibold first-letter:uppercase">{dateLong(d)} <span className="font-normal text-ink-muted">({list.length})</span></h3>
             <ul className="space-y-1">
               {timed.map((a) => <Row key={a.id} a={a} when={`${a.time}–${fmtMin(toMin(a.time!) + a.durationMinutes)}`} nameOf={nameOf} whatOf={whatOf} pros={pros} rooms={rooms} onOpen={onOpen} onAdvance={onAdvance} />)}
               {untimed.length > 0 && <li className="pt-1 text-xs font-semibold text-ink-muted">Horário a definir</li>}

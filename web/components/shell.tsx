@@ -186,7 +186,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <LogoIcon size={32} className="hidden sm:block lg:hidden shrink-0 rounded-md" />
             <div className="min-w-0 flex-1 flex items-baseline gap-3">
               <h1 className="text-xl lg:text-[28px] lg:leading-9 font-semibold tracking-[-0.025em] truncate md:shrink-0">{title}</h1>
-              <p className="hidden md:block min-w-0 truncate text-sm text-ink-muted first-letter:uppercase">{[todayLong, mounted && db?.profile.clinicName].filter(Boolean).join(" · ")}</p>
+              <p className="hidden md:block min-w-0 truncate text-sm text-ink first-letter:uppercase">{[todayLong, mounted && db?.profile.clinicName].filter(Boolean).join(" · ")}</p>
             </div>
             <button type="button" onClick={() => setSearch(true)} aria-label="Buscar paciente, tela ou ação (Ctrl+K)" aria-keyshortcuts="Control+K"
               className="hidden md:inline-flex h-10 w-64 items-center gap-2 rounded-md border border-border bg-surface-100 px-3 text-sm text-ink-muted shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-border-strong hover:shadow-lift">

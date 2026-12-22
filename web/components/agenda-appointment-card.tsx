@@ -51,7 +51,7 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
     <div className="group absolute z-20" style={{ top, height, left: `calc(${box.left}% + 2px)`, width: `calc(${box.width}% - 4px)` }}>
       <button type="button" onClick={onOpen} aria-label={aria} title={aria}
         style={personal ? undefined : { borderLeftColor: proColor(pro?.color), borderLeftStyle: "solid", ...(tinted ? { background: a.color } : colorBy === "pro" ? { background: proTint(pro?.color) } : null) }}
-        className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]", !multi && canAdvance ? "pr-12" : "pr-7",
+        className={cx("absolute inset-0 overflow-hidden rounded-[4px] border-0 border-l-[3px] py-1 pl-2 text-left transition-shadow duration-150 hover:shadow-[var(--so-shadow-md)]", !multi && canAdvance ? "pr-14" : "pr-7",
           personal ? "border-ink-muted bg-surface-300" : !tinted && colorBy === "status" && STATUS_CARD[a.status],
           a.status === "in_service" && "ring-1 ring-brand", a.forced && "outline outline-2 outline-warning")}>
         {text.lines.map((line, i) => (
@@ -66,7 +66,7 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
           {canAdvance && (
             <button type="button" onClick={onAdvance} aria-label={`${NEXT_ACTION[a.status]}: ${who}`} title={NEXT_ACTION[a.status]}
               className={cx("absolute z-10 grid size-6 place-items-center rounded border border-brand/40 bg-surface-100 text-brand hover:bg-brand-soft",
-                multi ? "bottom-0.5 right-0.5" : "top-0.5 right-7",
+                multi ? "bottom-0.5 right-0.5" : "top-0.5 right-8",
                 "after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2")}>
               <ChevronRight aria-hidden className="size-4" strokeWidth={2.5} />
             </button>
@@ -75,7 +75,7 @@ export function AgendaAppointmentCard({ a, who, what, pro, top, height, showPro,
             <button type="button" onClick={onCheckout} aria-label={`Fechar e receber: ${who}`} title="Fechar e receber"
               className={cx("absolute right-0.5 z-10 grid size-6 place-items-center rounded text-ink-muted hover:bg-ink/10 hover:text-ink",
                 "opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
-                multi ? "bottom-0.5 right-7 [@media(hover:none)]:opacity-100" : canAdvance ? "top-0.5 right-[3.25rem]" : "top-0.5 right-7",
+                multi ? "bottom-0.5 right-7 [@media(hover:none)]:opacity-100" : canAdvance ? "top-0.5 right-[3.75rem]" : "top-0.5 right-7",
                 "after:absolute after:left-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2")}>
               <Receipt aria-hidden className="size-3.5" strokeWidth={1.75} />
             </button>
