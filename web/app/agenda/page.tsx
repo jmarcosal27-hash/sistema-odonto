@@ -33,6 +33,8 @@ import { DEFAULT_PREFS, PREFS_KEY, parsePrefs } from "@/lib/agenda-prefs";
 import { AgendaMiniCalendar } from "@/components/agenda-mini-calendar";
 import { AppointmentForm } from "@/components/appointment-form";
 import { AppointmentCheckout } from "@/components/appointment-checkout";
+import { AgendaNow } from "@/components/agenda-now";
+import { buildNow } from "@/lib/agenda-now";
 import { STATUS_NEXT, StatusCheck, proColor } from "@/components/agenda-status";
 import { AgendaAppointmentCard } from "@/components/agenda-appointment-card";
 import { ProfessionalsDialog } from "@/components/professionals-dialog";
@@ -340,6 +342,7 @@ export default function Page() {
               markers={(d) => [...holidaysOnDate(d, db.holidays).map((h) => (h.closed ? `${h.label} (fechado)` : h.label)), ...(() => { const n = birthdaysOnDay(d, everyone(d), db.patients).length; return n ? [`${n} ${n === 1 ? "aniversariante" : "aniversariantes"}`] : []; })()]} />
           )}
           {mode === "program" && <AgendaProgram date={day} appts={live} nameOf={name} whatOf={whatOf} pros={db.professionals} rooms={db.rooms} onOpen={(a) => setForm({ editing: a })} onAdvance={advance} />}
+          {mode === "day" && day === todayISO() && <AgendaNow s={buildNow(live(day).map((x) => ({ id: x.id, time: x.time, status: x.status, kind: x.kind, name: name(x) })), nowMin)} />}
           {(mode === "day" || mode === "week") && dayEmpty && <p className="p-6 text-center text-sm text-ink-muted">Todos os profissionais estão ocultos. Marque algum em &ldquo;Profissionais&rdquo;.</p>}
           {(mode === "day" || mode === "week") && !dayEmpty && total === 0 && (
             <p role="status" className="border-b border-border px-4 py-3 text-center text-sm text-ink-muted">
