@@ -10,6 +10,7 @@ import { describeTarget, returnSummary, toWhatsappText } from "@/lib/postop";
 import type { Db, PostopRecord } from "@/lib/types";
 import { Badge, Button, Card, Modal } from "./ui";
 import { useToast } from "./toast";
+import { TOUCH } from "./touch";
 import { MedicationBox, PostopBlocks, reviewInfo } from "./postop-doc";
 import { PostopWizard } from "./postop-new";
 import { PostopModels } from "./postop-models";
@@ -44,9 +45,9 @@ export function Postop({ db, patientId }: { db: Db; patientId: string }) {
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Orientações</h3>
-        <span className="flex flex-wrap gap-1">
-          <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => setWizard({})}><Plus className="size-4" />Nova orientação</Button>
-          <Button size="sm" variant="ghost" onClick={() => setModels(true)}><Settings2 className="size-4" />Modelos</Button>
+        <span className="flex min-w-0 flex-wrap gap-1">
+          <Button size="sm" className={TOUCH} disabled={readOnly} onClick={() => setWizard({})}><Plus className="size-4" />Nova orientação</Button>
+          <Button size="sm" variant="ghost" className={TOUCH} onClick={() => setModels(true)}><Settings2 className="size-4" />Modelos</Button>
         </span>
       </div>
       <p className="mt-1 text-xs text-ink-muted">Cuidados depois do procedimento, em linguagem simples, para entregar ao paciente.</p>
@@ -64,9 +65,9 @@ export function Postop({ db, patientId }: { db: Db; patientId: string }) {
                     <span className="font-semibold">{r.procedureLabel}</span>
                   </span>
                   <span className="flex flex-wrap items-center gap-1">
-                    <Button size="sm" variant="ghost" aria-label={`${r.deliveredAt ? "Abrir" : "Continuar"} orientação ${r.procedureLabel} de ${dateBR(r.issuedOn)}`} onClick={() => (r.deliveredAt ? setViewing(r.id) : setWizard({ draft: r }))}>{r.deliveredAt ? "Abrir" : "Continuar"}</Button>
-                    <Button size="sm" variant="ghost" disabled={readOnly || duplicating} aria-label={`Duplicar orientação ${r.procedureLabel} como nova`} onClick={() => duplicate(r)}>Duplicar</Button>
-                    {!r.deliveredAt && <Button size="sm" variant="ghost" disabled={readOnly} aria-label={`Apagar rascunho ${r.procedureLabel}`} onClick={() => removeWithUndo(r.id, "Rascunho apagado.", () => api.postop.deleteRecord(r.id), toast)}>Apagar</Button>}
+                    <Button size="sm" variant="secondary" className={TOUCH} aria-label={`${r.deliveredAt ? "Abrir" : "Continuar"} orientação ${r.procedureLabel} de ${dateBR(r.issuedOn)}`} onClick={() => (r.deliveredAt ? setViewing(r.id) : setWizard({ draft: r }))}>{r.deliveredAt ? "Abrir" : "Continuar"}</Button>
+                    <Button size="sm" variant="ghost" className={`${TOUCH} font-medium text-ink-muted`} disabled={readOnly || duplicating} aria-label={`Duplicar orientação ${r.procedureLabel} como nova`} onClick={() => duplicate(r)}>Duplicar</Button>
+                    {!r.deliveredAt && <Button size="sm" variant="ghost" className={`${TOUCH} font-medium text-ink-muted`} disabled={readOnly} aria-label={`Apagar rascunho ${r.procedureLabel}`} onClick={() => removeWithUndo(r.id, "Rascunho apagado.", () => api.postop.deleteRecord(r.id), toast)}>Apagar</Button>}
                   </span>
                 </div>
                 <p className="mt-1 break-words text-ink-muted">

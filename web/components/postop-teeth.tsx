@@ -28,16 +28,16 @@ export function ToothPicker({ value, onChange, disabled }: { value: number[]; on
     <div className="space-y-3">
       <Segmented label="Tipo de dentição" value={set} onChange={setSet} options={[{ value: "perm", label: "Permanentes" }, { value: "decid", label: "De leite" }]} />
       <p className="text-xs text-ink-muted">Como o dentista vê o paciente de frente: o lado direito do paciente fica à esquerda da tela.</p>
-      <div className="-mx-3 grid gap-3 sm:mx-0">
+      <div className="-mx-3 grid gap-3 sm:mx-0 md:grid-cols-2">
         {groups.map((g) => (
           <fieldset key={g.id} className="min-w-0">
             <legend className="px-3 pb-1 text-xs font-semibold text-ink-muted sm:px-0">{g.label}</legend>
-            <div className="flex justify-center gap-0.5 sm:justify-start sm:max-w-md">
+            <div className={cx("grid gap-px sm:gap-0.5", set === "perm" ? "grid-cols-8" : "grid-cols-5")}>
               {g.teeth.map((n) => {
                 const on = value.includes(n);
                 return (
                   <button key={n} type="button" disabled={disabled} aria-pressed={on} aria-label={`Dente ${toothName(n)}`} onClick={() => toggle(n)}
-                    className={cx("grid min-h-11 min-w-11 flex-1 place-items-center rounded-md border text-sm font-semibold tabular-nums transition-colors duration-150",
+                    className={cx("grid min-h-11 min-w-0 place-items-center rounded-md border text-sm font-semibold tabular-nums transition-colors duration-150",
                       on ? "border-brand bg-brand text-on-brand" : "border-border-strong bg-surface-100 hover:bg-surface-300", "disabled:opacity-50")}>
                     <span aria-hidden>{on ? "✓" : ""}</span><span className="-mt-1.5">{n}</span>
                   </button>

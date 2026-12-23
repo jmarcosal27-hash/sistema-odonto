@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { age, dateBR } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { ANAMNESIS_CHOICES, choiceOf } from "@/lib/catalog";
@@ -38,6 +38,18 @@ function BlankChoices({ yesno }: { yesno: boolean }) {
  */
 export function AnamnesisSheet(props: Props) {
   const { db, patient, mode } = props;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  // Em tela estreita a prévia da folha A4 (210 mm) é reduzida para caber, em vez de rolar na horizontal. A impressão ignora o zoom.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const fit = () => setZoom(Math.min(1, Math.max(0.3, el.clientWidth / (210 * 96 / 25.4))));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const blank = mode === "blank";
   const record = props.record;
   const template = blank ? props.template : db.anamnesisTemplates.find((t) => t.id === record!.templateId);
@@ -73,7 +85,9 @@ export function AnamnesisSheet(props: Props) {
       .anam-sheet { width: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
       .anam-sheet thead { display: table-header-group; }
       .anam-sheet tfoot { display: table-footer-group; }
+      .anam-sheet { zoom: 1 !important; }
       .anam-wm { position: fixed !important; top: 42% !important; }
+      .anam-above { position: relative; z-index: 20; background: #fff; }
     }
     .anam-sheet { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .anam-q { break-inside: avoid; page-break-inside: avoid; }
@@ -82,11 +96,11 @@ export function AnamnesisSheet(props: Props) {
   `;
 
   return (
-    <div className="anam-wrap overflow-x-auto pb-6 print:overflow-visible print:pb-0">
+    <div ref={wrapRef} className="anam-wrap overflow-x-auto pb-6 print:overflow-visible print:pb-0">
       <style>{css}</style>
       <div
         className="anam-sheet relative mx-auto box-border bg-white p-[12mm] text-[9.5pt] leading-snug text-black shadow-lg print:shadow-none"
-        style={{ width: "210mm", minHeight: "297mm", colorScheme: "light", "--sheet-accent": color } as CSSProperties}
+        style={{ width: "210mm", minHeight: "297mm", colorScheme: "light", zoom, "--sheet-accent": color } as CSSProperties}
       >
         {draftModel && (
           <div aria-hidden className="anam-wm pointer-events-none absolute inset-x-0 top-[45%] z-10 select-none text-center text-[26pt] font-bold uppercase tracking-wide text-black/10" style={{ transform: "rotate(-30deg)" }}>
@@ -159,7 +173,7 @@ export function AnamnesisSheet(props: Props) {
                               {yes && (blank ? <BlankChoices yesno /> : <p className="shrink-0 font-bold">{choiceLabel(c) || "Não respondida"}</p>)}
                             </div>
                             {q.help && blank && <p className="text-[8.5pt]" style={{ color: "#333" }}>{q.help}</p>}
-                            {blank ? (yes ? <Lines n={1} /> : <Lines n={twoCol ? 1 : 2} />)
+                            {blank ? (yes ? (q.help || q.summaryKey || q.alert ? <Lines n={1} /> : null) : <Lines n={twoCol ? 1 : 2} />)
                               : a?.detail?.trim() ? <p className="mt-0.5 whitespace-pre-wrap pl-3">{yes ? "Detalhe: " : ""}{a.detail}</p>
                               : !yes ? <p className="mt-0.5 pl-3">Não respondida</p> : null}
                           </div>
@@ -175,7 +189,7 @@ export function AnamnesisSheet(props: Props) {
                 <Lines n={4} />
               </section>
 
-              <div className="anam-keep">
+              <div className="anam-keep anam-above">
               <section className="mb-3 space-y-1.5 border border-ink/70 p-2">
                 <p><b>Declaração.</b> {ANAMNESE_DECLARACAO}</p>
                 <p><b>Seus dados.</b> {ANAMNESE_AVISO_DADOS}</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Search } from "lucide-react";
 import { api, isReadOnly } from "@/lib/store";
 import { dateBR, todayISO } from "@/lib/format";
@@ -14,6 +14,7 @@ import { useToast } from "./toast";
 import { ask } from "./confirm";
 import { MedicationBox, PostopBlocks, isUnreviewed } from "./postop-doc";
 import { ToothPicker } from "./postop-teeth";
+import { TOUCH } from "./touch";
 
 type Step = "modelo" | "onde" | "receita" | "retorno" | "previa";
 const STEPS: { id: Step; label: string }[] = [
@@ -50,6 +51,8 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
+  const [gate, setGate] = useState(false); // confirmação de entrega de modelo não revisado
+  const lock = useRef(false); // trava síncrona: dois cliques no mesmo instante não criam dois documentos
 
   const kind = targetOf(template);
   const target: PostopTarget = kind === "custom" ? customTarget : kind;
@@ -77,6 +80,10 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
     for (const t of templates) { const a = t.area.trim() || "Outros"; m.set(a, [...(m.get(a) ?? []), t]); }
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b, "pt-BR"));
   }, [templates]);
+
+  const someReviewed = db.postopTemplates.some((t) => isReviewed(t));
+  const anyUnreviewed = db.postopTemplates.some((t) => !isReviewed(t));
+  const allUnreviewed = anyUnreviewed && !someReviewed;
 
   const pick = (t: PostopTemplate) => {
     if (template?.id !== t.id) { setRec(null); const pre = lastTreatment ? toothFromName(lastTreatment.procedureName) : undefined; setTeeth(pre && suggestion?.id === t.id && t.key && POSOP_TARGET[t.key] === "tooth" ? [pre] : []); setArches([]); setLabel(t.name); }
@@ -151,17 +158,17 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
   };
 
   const saveDraft = async () => {
+    if (lock.current) return;
+    lock.current = true;
     setBusy(true); setErrors([]);
     try { const id = await persist(); if (id) { toast("Rascunho salvo."); onClose(); } }
     catch (e) { setErrors([e instanceof Error ? e.message : "Não deu para salvar."]); }
-    finally { setBusy(false); }
+    finally { lock.current = false; setBusy(false); }
   };
 
-  const deliver = async () => {
-    if (!full) return;
-    const errs = validateForDelivery(full, target);
-    if (errs.length) return setErrors(errs);
-    if (!(await ask({ title: "Entregar ao paciente?", body: "Depois de entregue o documento não pode mais ser alterado. Para corrigir, crie uma nova orientação.", confirmLabel: "Entregar" }))) return;
+  const doDeliver = async () => {
+    if (!full || lock.current) return;
+    lock.current = true;
     setBusy(true); setErrors([]);
     try {
       const id = await persist();
@@ -170,11 +177,23 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
       toast("Orientação entregue.");
       onDelivered(id);
     } catch (e) { setErrors([e instanceof Error ? e.message : "Não deu para entregar."]); }
-    finally { setBusy(false); }
+    finally { lock.current = false; setBusy(false); }
+  };
+
+  const deliver = async () => {
+    if (!full || lock.current) return;
+    const errs = validateForDelivery(full, target);
+    if (errs.length) return setErrors(errs);
+    // Modelo não revisado: a confirmação própria avisa da marca de rascunho e oferece revisar antes.
+    if (isUnreviewed(db, full)) { setGate(true); return; }
+    if (!(await ask({ title: "Entregar ao paciente?", body: "Depois de entregue o documento não pode mais ser alterado. Para corrigir, crie uma nova orientação.", confirmLabel: "Entregar" }))) return;
+    await doDeliver();
   };
 
   const footer = (
-    <>
+    <div className="flex w-full flex-col gap-2">
+      {errors.length > 0 && <div className="space-y-1">{errors.map((e) => <ErrorNote key={e} message={e} />)}</div>}
+      <div className="flex w-full items-center justify-between gap-3">
       <div>{step !== first && <Button variant="secondary" onClick={back} disabled={busy}>Voltar</Button>}</div>
       <div className="flex flex-wrap justify-end gap-2">
         {step === "previa" ? (<>
@@ -182,7 +201,8 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
           <Button onClick={() => void deliver()} loading={busy} disabled={readOnly}>Entregar ao paciente</Button>
         </>) : step !== "modelo" && <Button onClick={next}>{step === "retorno" ? "Ver prévia" : "Continuar"}</Button>}
       </div>
-    </>
+      </div>
+    </div>
   );
 
   return (
@@ -203,6 +223,7 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
             {suggestion && !q && (
               <p className="text-sm">Último atendimento: <span className="font-semibold">{lastTreatment!.procedureName}</span>. <button type="button" onClick={() => pick(suggestion)} className="inline-flex min-h-11 items-center font-semibold text-brand underline">Usar o modelo “{suggestion.name}”</button></p>
             )}
+            {anyUnreviewed && <p role="note" className="rounded-md bg-warning-soft px-3 py-2 text-sm"><strong>{allUnreviewed ? "Os modelos ainda não foram revisados." : "Alguns modelos ainda não foram revisados."}</strong> Um dentista da clínica precisa conferir o texto. O PDF de um modelo não revisado sai com a marca de rascunho.</p>}
             {!areas.length && <p className="text-sm text-ink-muted">Nenhum modelo com esse nome.</p>}
             {areas.map(([area, list]) => (
               <section key={area}>
@@ -211,7 +232,7 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
                   {list.map((t) => (
                     <li key={t.id}>
                       <button type="button" onClick={() => pick(t)} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-md border border-border-strong bg-surface-100 px-3 py-2 text-left text-sm font-semibold hover:bg-surface-300">
-                        <span>{t.name}</span>{isReviewed(t) ? null : <Badge tone="warning">Modelo não revisado</Badge>}
+                        <span>{t.name}</span>{!isReviewed(t) && someReviewed && <span className="text-xs font-semibold text-warning">Não revisado</span>}
                       </button>
                     </li>
                   ))}
@@ -228,7 +249,7 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
           <p className="text-sm"><span className="font-semibold">Modelo:</span> {template.name} {isReviewed(template) ? null : <Badge tone="warning">Modelo não revisado</Badge>}</p>
           <Field label="Procedimento (aparece no documento)">{(id) => <Input id={id} value={label} maxLength={MAX_PROCEDURE_LABEL} onChange={(e) => setLabel(e.target.value)} />}</Field>
           {kind === "custom" && <Segmented label="Onde foi o procedimento" value={customTarget} onChange={setCustomTarget} options={[{ value: "none", label: "Não se aplica" }, { value: "tooth", label: "Dente" }, { value: "arch", label: "Arcada" }]} />}
-          {target === "tooth" && <ToothPicker value={teeth} onChange={setTeeth} />}
+          {target === "tooth" && <ToothPicker value={teeth} onChange={(v) => { setTeeth(v); setErrors([]); }} />}
           {target === "arch" && (
             <fieldset className="space-y-2">
               <legend className="text-sm font-semibold">Arcada</legend>
@@ -278,7 +299,12 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
             <p className="font-semibold">{full.procedureLabel}</p>
             {describeTarget(full.teeth, full.arches) && <p>{describeTarget(full.teeth, full.arches)}</p>}
             <p className="text-ink-muted">{dateBR(full.issuedOn)}</p>
-            {isUnreviewed(db, full) && <p className="mt-2"><Badge tone="warning">Modelo não revisado</Badge> <span className="text-xs">A impressão leva a marca “RASCUNHO · modelo não revisado”.</span></p>}
+            {isUnreviewed(db, full) && (
+              <div className="mt-2 space-y-1">
+                <p><Badge tone="warning">Modelo não revisado</Badge> <span className="text-xs">A impressão leva a marca “RASCUNHO · modelo não revisado”.</span></p>
+                {template && <Button size="sm" variant="secondary" className={TOUCH} onClick={onManageModels}>Revisar o modelo agora</Button>}
+              </div>
+            )}
           </div>
           {full.intro.trim() && <p className="whitespace-pre-wrap break-words text-sm">{full.intro}</p>}
           <PostopBlocks blocks={full.blocks} onEdit={onEdit} onRemove={onRemove} disabled={busy} />
@@ -289,14 +315,26 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
           {scheduleError && (
             <div role="alert" className="space-y-2 rounded-md border border-danger bg-danger-soft p-3 text-sm">
               <p className="font-semibold">Não foi possível marcar na agenda: {scheduleError}</p>
-              <Button size="sm" variant="secondary" onClick={() => { setSchedule(false); setScheduleError(null); }}>Salvar sem agendar</Button>
+              <Button size="sm" variant="secondary" className={TOUCH} onClick={() => { setSchedule(false); setScheduleError(null); }}>Salvar sem agendar</Button>
               <p className="text-xs">Depois toque em salvar de novo. Ou volte e escolha outro horário.</p>
             </div>
           )}
         </div>
       )}
 
-      {errors.length > 0 && <div className="mt-4 space-y-1">{errors.map((e) => <ErrorNote key={e} message={e} />)}</div>}
+      {gate && (
+        <Modal open onClose={() => setGate(false)} title="Entregar ao paciente?"
+          footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
+            <Button variant="ghost" className="mr-auto" onClick={() => setGate(false)}>Cancelar</Button>
+            <Button variant="secondary" onClick={() => { setGate(false); onManageModels(); }}>Revisar o modelo agora</Button>
+            <Button onClick={() => { setGate(false); void doDeliver(); }}>Entregar mesmo assim</Button>
+          </div>}>
+          <div className="space-y-2 text-[15px] leading-6">
+            <p>Este modelo ainda não foi revisado: o PDF sairá com a marca de rascunho. Entregar mesmo assim?</p>
+            <p className="text-sm text-ink-muted">Depois de entregue o documento não pode mais ser alterado. Para corrigir, crie uma nova orientação.</p>
+          </div>
+        </Modal>
+      )}
     </Modal>
   );
 }

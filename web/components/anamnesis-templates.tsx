@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "@/lib/store";
 import { migrateTemplateQuestions, templateReviewState } from "@/lib/anamnesis-model";
 import { ANAMNESE_PADRAO_V2 } from "@/lib/content/anamnese-padrao";
 import { dateBR, uid } from "@/lib/format";
 import type { AnamnesisTemplate } from "@/lib/types";
 import { Badge, Button, ErrorNote, Field, Input, Modal } from "./ui";
+import { useToast } from "./toast";
 
 /** Modelo antigo = nenhuma pergunta com seção. */
 export const isLegacyTemplate = (t: AnamnesisTemplate) => !t.questions.some((q) => q.section);
@@ -19,30 +20,49 @@ export function ReviewSeal({ template }: { template: AnamnesisTemplate }) {
   return <Badge tone="warning">Modelo não revisado</Badge>;
 }
 
+/** Campos da revisão (anamnese e orientações): nome começa vazio, "Usar meu nome" é opcional e a caixa de responsabilidade habilita o botão. */
+export function ReviewFields({ myName, reviewer, onReviewer, checked, onChecked, tried }: {
+  myName?: string; reviewer: string; onReviewer: (v: string) => void; checked: boolean; onChecked: (v: boolean) => void; tried?: boolean;
+}) {
+  const id = useId();
+  const invalid = reviewer.trim().length < 2;
+  return (
+    <div className="space-y-3">
+      <Field label="Nome de quem revisou" error={tried && invalid ? "Informe o nome de quem revisou." : undefined}>
+        {(fid, d) => <Input id={fid} aria-describedby={d} value={reviewer} maxLength={120} autoComplete="off" invalid={tried && invalid} onChange={(e) => onReviewer(e.target.value)} />}
+      </Field>
+      {myName?.trim() && reviewer.trim() !== myName.trim() && (
+        <button type="button" onClick={() => onReviewer(myName.trim())} className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold text-brand hover:bg-brand-soft">Usar meu nome ({myName.trim()})</button>
+      )}
+      <label htmlFor={id} className="flex min-h-11 items-start gap-3 rounded-md border border-border-strong bg-surface-100 px-3 py-2 text-sm">
+        <input id={id} type="checkbox" checked={checked} onChange={(e) => onChecked(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
+        <span>Li todas as perguntas/itens deste modelo e me responsabilizo por esta revisão.</span>
+      </label>
+    </div>
+  );
+}
+
 /** Pede o nome de quem revisou e carimba o modelo. O servidor decide quem pode. */
 export function ReviewModal({ template, defaultReviewer, onClose }: { template: AnamnesisTemplate; defaultReviewer: string; onClose: () => void }) {
-  const [reviewer, setReviewer] = useState(defaultReviewer);
-  const [tried, setTried] = useState(false);
+  const toast = useToast();
+  const [reviewer, setReviewer] = useState(""); // nunca pré-preenchido: quem revisa digita ou escolhe "Usar meu nome"
+  const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const invalid = reviewer.trim().length < 2;
+  const ok = reviewer.trim().length >= 2 && checked;
   const save = async () => {
-    setTried(true);
-    if (invalid) return;
+    if (!ok || saving) return;
     setSaving(true); setError(null);
-    try { await api.anamnesis.approveTemplate(template.id, reviewer.trim()); onClose(); }
+    try { await api.anamnesis.approveTemplate(template.id, reviewer.trim()); toast("Modelo marcado como revisado."); onClose(); }
     catch (e) { setError(e instanceof Error ? e.message : "Não foi possível marcar como revisado."); setSaving(false); }
   };
   return (
     <Modal open onClose={onClose} title="Marcar modelo como revisado" subtitle={template.name}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={saving} onClick={() => void save()}>Marcar como revisado</Button></>}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={saving} disabled={!ok} onClick={() => void save()}>Marcar como revisado</Button></>}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); }}>
         <p className="text-sm">Confirme que um dentista da clínica leu as perguntas deste modelo e concorda com elas. Se o modelo mudar depois, ele volta a ficar como não revisado.</p>
         <ErrorNote message={error} />
-        <Field label="Nome de quem revisou" error={tried && invalid ? "Informe o nome de quem revisou." : undefined}>
-          {(id, d) => <Input id={id} aria-describedby={d} value={reviewer} maxLength={120} invalid={tried && invalid} onChange={(e) => setReviewer(e.target.value)} />}
-        </Field>
-        <button type="submit" hidden />
+        <ReviewFields myName={defaultReviewer} reviewer={reviewer} onReviewer={setReviewer} checked={checked} onChecked={setChecked} />
       </form>
     </Modal>
   );

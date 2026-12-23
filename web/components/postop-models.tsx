@@ -11,6 +11,8 @@ import type { Db, PostopBlock, PostopBlockKind, PostopPeriod, PostopTemplate } f
 import { Badge, Button, ErrorNote, Field, Input, Modal, Select, Textarea } from "./ui";
 import { useToast } from "./toast";
 import { ask } from "./confirm";
+import { ReviewFields } from "./anamnesis-templates";
+import { TOUCH } from "./touch";
 
 /** Modelos da clínica: ver, revisar, editar, criar e apagar. */
 export function PostopModels({ db, readOnly, onClose }: { db: Db; readOnly: boolean; onClose: () => void }) {
@@ -18,6 +20,7 @@ export function PostopModels({ db, readOnly, onClose }: { db: Db; readOnly: bool
   const [editing, setEditing] = useState<PostopTemplate | "new" | null>(null);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [reviewer, setReviewer] = useState("");
+  const [checked, setChecked] = useState(false);
   const list = [...db.postopTemplates].sort((a, b) => a.area.localeCompare(b.area, "pt-BR") || a.name.localeCompare(b.name, "pt-BR"));
   /** Mostra o resultado e devolve true só se deu certo (para o formulário de revisão não fechar em caso de erro). */
   const act = (p: Promise<unknown>, ok: string) => p.then(() => { toast(ok); return true; }, (e: Error) => { toast(e.message, "error"); return false; });
@@ -25,34 +28,39 @@ export function PostopModels({ db, readOnly, onClose }: { db: Db; readOnly: bool
   return (
     <>
       <Modal open={!editing} onClose={onClose} wide title="Modelos de orientação" subtitle="Revise cada modelo antes de usar com pacientes."
-        footer={<><Button variant="secondary" disabled={readOnly} onClick={() => setEditing("new")}><Plus className="size-4" />Criar modelo próprio</Button><Button variant="secondary" onClick={onClose}>Fechar</Button></>}>
+        footer={<div className="flex w-full flex-wrap items-center justify-between gap-2"><Button variant="secondary" disabled={readOnly} onClick={() => setEditing("new")}><Plus className="size-4" />Criar modelo próprio</Button><Button variant="secondary" onClick={onClose}>Fechar</Button></div>}>
         {!list.length ? (
           <div className="space-y-3"><p className="text-sm">Nenhum modelo ainda.</p>
             <Button disabled={readOnly} onClick={() => void act(api.postop.seedHouseModels().then((n) => n), "Modelos padrão instalados.")}>Instalar modelos padrão</Button></div>
         ) : (
+          <>
+          {list.some((t) => !isReviewed(t)) && <p role="note" className="mb-2 rounded-md bg-warning-soft px-3 py-2 text-sm"><strong>Modelos não revisados.</strong> Um dentista da clínica ainda não conferiu os modelos marcados abaixo. Os PDFs deles saem com a marca de rascunho.</p>}
           <ul className="divide-y divide-border">
             {list.map((t) => (
               <li key={t.id} className="space-y-2 py-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">{t.name} <span className="font-normal text-ink-muted">· {t.area || "Outros"} · {t.blocks.length} itens</span></span>
-                  {isReviewed(t) ? <Badge tone="success">Revisado por {t.reviewedBy} em {dateBR(t.reviewedAt!.slice(0, 10))}</Badge> : <Badge tone="warning">Modelo não revisado</Badge>}
+                  <span className="min-w-0 break-words font-semibold">{t.name} <span className="font-normal text-ink-muted">· {t.area || "Outros"} · {t.blocks.length} itens</span></span>
+                  {isReviewed(t) ? <Badge tone="success">Revisado por {t.reviewedBy} em {dateBR(t.reviewedAt!.slice(0, 10))}</Badge> : <span className="text-xs font-semibold text-warning">Não revisado</span>}
                 </div>
                 {reviewing === t.id ? (
-                  <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (!reviewer.trim()) return; void act(api.postop.approveTemplate(t.id, reviewer.trim()), "Modelo marcado como revisado.").then((ok) => { if (ok) setReviewing(null); }); }}>
-                    <Field label="Nome de quem revisou" className="min-w-52 flex-1">{(id) => <Input id={id} value={reviewer} maxLength={MAX_NAME} onChange={(e) => setReviewer(e.target.value)} />}</Field>
-                    <Button type="submit" disabled={!reviewer.trim() || readOnly}>Confirmar revisão</Button>
-                    <Button type="button" variant="secondary" onClick={() => setReviewing(null)}>Cancelar</Button>
+                  <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!reviewer.trim() || !checked) return; void act(api.postop.approveTemplate(t.id, reviewer.trim()), "Modelo marcado como revisado.").then((ok) => { if (ok) setReviewing(null); }); }}>
+                    <ReviewFields myName={db.profile.professionalName ?? ""} reviewer={reviewer} onReviewer={(v) => setReviewer(v.slice(0, MAX_NAME))} checked={checked} onChecked={setChecked} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" disabled={reviewer.trim().length < 2 || !checked || readOnly}>Confirmar revisão</Button>
+                      <Button type="button" variant="secondary" onClick={() => setReviewing(null)}>Cancelar</Button>
+                    </div>
                   </form>
                 ) : (
                   <div className="flex flex-wrap gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(t)}>{readOnly ? "Ver" : "Editar"}</Button>
-                    {!isReviewed(t) && <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => { setReviewer(db.profile.professionalName ?? ""); setReviewing(t.id); }}>Marcar como revisado</Button>}
-                    <Button size="sm" variant="ghost" disabled={readOnly} aria-label={`Apagar modelo ${t.name}`} onClick={async () => { if (await ask({ title: `Apagar o modelo “${t.name}”?`, body: "As orientações já criadas com ele continuam como estão.", confirmLabel: "Apagar", danger: true })) void act(api.postop.deleteTemplate(t.id), "Modelo apagado."); }}><Trash2 className="size-3.5" />Apagar</Button>
+                    <Button size="sm" variant="ghost" className={TOUCH} onClick={() => setEditing(t)}>{readOnly ? "Ver" : "Editar"}</Button>
+                    {!isReviewed(t) && <Button size="sm" variant="ghost" className={TOUCH} disabled={readOnly} onClick={() => { setReviewer(""); setChecked(false); setReviewing(t.id); }}>Marcar como revisado</Button>}
+                    <Button size="sm" variant="ghost" className={TOUCH} disabled={readOnly} aria-label={`Apagar modelo ${t.name}`} onClick={async () => { if (await ask({ title: `Apagar o modelo “${t.name}”?`, body: "As orientações já criadas com ele continuam como estão.", confirmLabel: "Apagar", danger: true })) void act(api.postop.deleteTemplate(t.id), "Modelo apagado."); }}><Trash2 className="size-3.5" />Apagar</Button>
                   </div>
                 )}
               </li>
             ))}
           </ul>
+          </>
         )}
       </Modal>
       {editing && <TemplateEditor template={editing === "new" ? undefined : editing} readOnly={readOnly} onClose={() => setEditing(null)} />}
@@ -92,7 +100,7 @@ function TemplateEditor({ template, readOnly, onClose }: { template?: PostopTemp
                 <Field label={`Tipo do item ${i + 1}`}>{(id) => <Select id={id} value={b.kind} onChange={(e) => patch(b.id, { kind: e.target.value as PostopBlockKind })}>{KIND_ORDER.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}</Select>}</Field>
               </div>
               <Field label={`Texto do item ${i + 1}`} hint={`${b.text.trim().length}/${MAX_BLOCK_TEXT} letras`}>{(id, d) => <Textarea id={id} aria-describedby={d} value={b.text} onChange={(e) => patch(b.id, { text: e.target.value })} />}</Field>
-              <Button size="sm" variant="ghost" onClick={() => setBlocks((x) => x.filter((y) => y.id !== b.id))}><Trash2 className="size-3.5" />Remover item {i + 1}</Button>
+              <Button size="sm" variant="ghost" className={TOUCH} onClick={() => setBlocks((x) => x.filter((y) => y.id !== b.id))}><Trash2 className="size-3.5" />Remover item {i + 1}</Button>
             </div>
           ))}
           <Button variant="secondary" disabled={blocks.length >= MAX_BLOCKS} onClick={() => setBlocks((b) => [...b, { id: uid(), period: "primeiras_24h", kind: "fazer", text: "" }])}><Plus className="size-4" />Adicionar item</Button>
