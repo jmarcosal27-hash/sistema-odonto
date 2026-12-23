@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { Db, HofFace, HofShape, HofUnit, PlanItem } from "@/lib/types";
 import { HOF_SPECIALTY_ID } from "@/lib/catalog";
-import { HOF_SUGGESTED_PRICES, HOF_UNITS, hofRegionLabel } from "@/lib/hof";
+import { HOF_SUGGESTED_PRICES, HOF_UNITS, hofRegionLabel, markDoses, totalDose } from "@/lib/hof";
+import { TOXIN_TOOLS } from "@/lib/flags";
 import { allProcedures } from "@/lib/store";
 import { parseMoney, uid } from "@/lib/format";
 import { Button, Field, Input, Modal, Select } from "./ui";
@@ -21,9 +22,11 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
   const [amount, setAmount] = useState("");
   const [unit, setUnit] = useState<HofUnit>("U");
   const [dentist, setDentist] = useState(db.profile.professionalName ?? "");
-  const amountN = Number(amount.replace(",", "."));
-  const hasAmount = amount.trim() !== "";
-  const amountOk = !hasAmount || (Number.isFinite(amountN) && amountN > 0 && amountN <= 9999);
+  const sumMode = TOXIN_TOOLS && markDoses(marks).length > 0;
+  const sum = totalDose(marks);
+  const amountN = sumMode ? sum : Number(amount.replace(",", "."));
+  const hasAmount = sumMode || amount.trim() !== "";
+  const amountOk = sumMode || !hasAmount || (Number.isFinite(amountN) && amountN > 0 && amountN <= 9999);
   const proc = procs.find((p) => p.id === procId);
   const ready = !!proc && regions.length > 0 && amountOk;
 
@@ -35,7 +38,7 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
     onAdd({
       id: uid(), hof: true, hofFace: face, hofRegions: regions, hofMarks: marks, conditions: [], procedureId: proc.id, procedureName: proc.name,
       phase: "esthetic", priceCents: parseMoney(price), quantity: 1, dentistName: dentist.trim() || undefined,
-      ...(hasAmount ? { productAmount: Math.round(amountN * 100) / 100, productUnit: unit } : {}),
+      ...(hasAmount ? { productAmount: Math.round(amountN * 100) / 100, productUnit: sumMode ? "U" as const : unit } : {}),
     });
   };
 
@@ -51,10 +54,10 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
             : <p role="alert" className="text-sm font-semibold text-danger">Feche e escolha ao menos uma região no faceograma.</p>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Quantidade de produto" error={amountOk ? undefined : "Use um número entre 0 e 9999."} hint="Opcional. Ex.: 20 U de toxina, 1 mL de preenchedor.">
-            {(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={amount} invalid={!amountOk} onChange={(e) => setAmount(e.target.value)} placeholder="0" />}
+          <Field label="Quantidade de produto" error={amountOk ? undefined : "Use um número entre 0 e 9999."} hint={sumMode ? "Soma das doses dos pontos" : "Opcional. Ex.: 20 U de toxina, 1 mL de preenchedor."}>
+            {(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={sumMode ? String(sum).replace(".", ",") : amount} readOnly={sumMode} invalid={!amountOk} onChange={(e) => setAmount(e.target.value)} placeholder="0" />}
           </Field>
-          <Field label="Unidade">{(id) => <Select id={id} value={unit} onChange={(e) => setUnit(e.target.value as HofUnit)}>{HOF_UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</Select>}</Field>
+          <Field label="Unidade">{(id) => <Select id={id} value={sumMode ? "U" : unit} disabled={sumMode} onChange={(e) => setUnit(e.target.value as HofUnit)}>{HOF_UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</Select>}</Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Valor (R$)" hint="Em branco = definir depois">{(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0,00" />}</Field>

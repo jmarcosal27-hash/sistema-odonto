@@ -158,6 +158,35 @@ export const HOF_SUGGESTED_PRICES: Record<string, number> = {
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Dose válida: número finito > 0 e ≤ 9999, com até 2 casas (mesma regra do banco); senão undefined. */
+export function cleanDose(d: unknown): number | undefined {
+  if (typeof d !== "number" || !Number.isFinite(d) || d <= 0 || d > 9999) return undefined;
+  const r = Math.round(d * 100) / 100;
+  return r > 0 ? r : undefined;
+}
+/** Doses (U) dos pontos que têm dose. Setas e linhas não contam. */
+export const markDoses = (marks: HofShape[] | undefined): number[] =>
+  (marks ?? []).flatMap((m) => (m.kind === "point" && cleanDose(m.dose) !== undefined ? [cleanDose(m.dose) as number] : []));
+/** Soma das doses, em centésimos inteiros para não aparecer erro de ponto flutuante. */
+export const totalDose = (marks: HofShape[] | undefined): number => markDoses(marks).reduce((s, d) => s + Math.round(d * 100), 0) / 100;
+/** Quantidade de pontos sem dose. */
+export const pointsWithoutDose = (marks: HofShape[] | undefined): number =>
+  (marks ?? []).filter((m) => m.kind === "point" && cleanDose(m.dose) === undefined).length;
+/** Define (ou remove, com undefined) a dose de um ponto, sem mudar o array original. */
+export function setDose(marks: HofShape[], id: string, dose: number | undefined): HofShape[] {
+  return marks.map((m) => {
+    if (m.id !== id || m.kind !== "point") return m;
+    const { dose: _old, ...rest } = m; void _old;
+    const d = cleanDose(dose);
+    return d === undefined ? rest : { ...rest, dose: d };
+  });
+}
+/** Texto curto do item: "N pontos · total X U" quando há dose por ponto. */
+export function doseSummary(marks: HofShape[] | undefined): string {
+  const n = markDoses(marks).length;
+  return n ? `${n} ${n === 1 ? "ponto" : "pontos"} · total ${String(totalDose(marks)).replace(".", ",")} U` : "";
+}
+
 /** Valida e normaliza as formas (limita coordenadas ao viewBox). Mesmas regras de hof_marks_valid no banco. */
 export function cleanMarks(marks: HofShape[] | undefined): HofShape[] {
   const out: HofShape[] = [];
@@ -167,6 +196,7 @@ export function cleanMarks(marks: HofShape[] | undefined): HofShape[] {
     out.push({
       id: String(m.id), kind: m.kind, points: m.points.map(([x, y]) => [round1(clamp(x, 0, HOF_VIEW.w)), round1(clamp(y, 0, HOF_VIEW.h))] as [number, number]),
       ...(typeof m.color === "string" && /^#[0-9a-fA-F]{6}$/.test(m.color) ? { color: m.color } : {}),
+      ...(m.kind === "point" && cleanDose(m.dose) !== undefined ? { dose: cleanDose(m.dose) } : {}),
     });
   }
   if (out.length > 100) throw new Error("No máximo 100 marcações por item.");
@@ -179,9 +209,14 @@ export function checkHofItem(i: PlanItem): PlanItem {
   const regions = [...new Set(i.hofRegions ?? [])];
   if (!regions.length) throw new Error(`Escolha ao menos uma região do rosto para ${i.procedureName ?? "o item de HOF"}.`);
   if (regions.some((r) => !HOF_REGION_IDS.includes(r))) throw new Error("Região do rosto inválida.");
-  const amount = i.productAmount;
-  if ((amount === undefined) !== (i.productUnit === undefined)) throw new Error("Informe a quantidade e a unidade do produto.");
+  const marks = cleanMarks(i.hofMarks);
+  let amount = i.productAmount, unit = i.productUnit;
+  if (markDoses(marks).length) {
+    if (unit !== undefined && unit !== "U") throw new Error("Dose por ponto só vale em unidades (U).");
+    amount = totalDose(marks); unit = "U"; // a soma dos pontos manda
+  }
+  if ((amount === undefined) !== (unit === undefined)) throw new Error("Informe a quantidade e a unidade do produto.");
   if (amount !== undefined && !(amount > 0 && amount <= 9999)) throw new Error("A quantidade do produto precisa ficar entre 0 e 9999.");
-  if (i.productUnit && !HOF_UNITS.some((u) => u.id === i.productUnit)) throw new Error("Unidade do produto inválida.");
-  return { ...i, hofRegions: regions, hofMarks: cleanMarks(i.hofMarks), hofFace: i.hofFace === "male" ? "male" : "female", dentistName: i.dentistName?.trim().slice(0, 120) || undefined };
+  if (unit && !HOF_UNITS.some((u) => u.id === unit)) throw new Error("Unidade do produto inválida.");
+  return { ...i, hofRegions: regions, hofMarks: marks, ...(amount !== undefined ? { productAmount: amount, productUnit: unit } : {}), hofFace: i.hofFace === "male" ? "male" : "female", dentistName: i.dentistName?.trim().slice(0, 120) || undefined };
 }

@@ -13,8 +13,8 @@ import { Odontogram } from "@/components/odontogram";
 import { ToothDialog } from "@/components/tooth-dialog";
 import { HofFaceogram } from "@/components/hof-faceogram";
 import { HofDialog } from "@/components/hof-dialog";
-import { hofRegionLabel, productText } from "@/lib/hof";
-import { HOF_ENABLED } from "@/lib/flags";
+import { hofRegionLabel, productText, doseSummary } from "@/lib/hof";
+import { HOF_ENABLED, TOXIN_TOOLS } from "@/lib/flags";
 import { PatientPicker } from "@/components/patient-picker";
 import { PatientForm } from "@/components/patient-form";
 import { useAction } from "@/components/toast";
@@ -218,7 +218,7 @@ function PlanEditor() {
                   <li key={it.id} className="grid gap-2 rounded-md bg-surface-200 p-3 sm:grid-cols-[1fr_120px_64px_150px_auto] sm:items-center">
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate">{it.procedureName}</p>
-                      <p className="text-xs text-ink-muted first-letter:uppercase">{it.hof ? [(it.hofRegions ?? []).map(hofRegionLabel).join(", "), productText(it), it.hofMarks?.length ? `${it.hofMarks.length} marcação(ões)` : ""].filter(Boolean).join(" · ") : it.tooth ? `Dente ${it.tooth}` : it.region ? regionLabel(it.region) : "Geral"}{(it.quantity ?? 1) > 1 && it.priceCents !== undefined ? ` · ${money(itemTotal(it))}` : ""}</p>
+                      <p className="text-xs text-ink-muted first-letter:uppercase">{it.hof ? [(it.hofRegions ?? []).map(hofRegionLabel).join(", "), ...(TOXIN_TOOLS && doseSummary(it.hofMarks) ? [doseSummary(it.hofMarks)] : [productText(it), it.hofMarks?.length ? `${it.hofMarks.length} marcação(ões)` : ""])].filter(Boolean).join(" · ") : it.tooth ? `Dente ${it.tooth}` : it.region ? regionLabel(it.region) : "Geral"}{(it.quantity ?? 1) > 1 && it.priceCents !== undefined ? ` · ${money(itemTotal(it))}` : ""}</p>
                     </div>
                     <Input aria-label={`Valor unitário de ${it.procedureName}`} inputMode="decimal" placeholder="Valor"
                       defaultValue={it.priceCents !== undefined ? (it.priceCents / 100).toFixed(2).replace(".", ",") : ""}
