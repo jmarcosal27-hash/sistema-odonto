@@ -5,7 +5,6 @@ type Q = Omit<AnamnesisQuestion, "id">;
 const t = (section: Q["section"], text: string, extra: Partial<Q> = {}): Q => ({ text, kind: "text", section, ...extra });
 const y = (section: Q["section"], text: string, extra: Partial<Q> = {}): Q => ({ text, kind: "yesno", section, ...extra });
 
-const CIRURGIA: Q["contexts"] = ["geral", "cirurgia"];
 
 /**
  * Modelo padrão de anamnese (v2). Texto próprio, em linguagem simples.
