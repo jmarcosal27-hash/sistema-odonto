@@ -20,6 +20,10 @@ assert.equal(canAccessStrict(undefined, "/caixa"), false);
 assert.equal(canAccessStrict(null, "/ajustes"), false);
 assert.equal(canAccessStrict("owner", "/caixa"), true);
 assert.equal(canAccessStrict("receptionist", "/caixa"), false);
+assert.equal(canAccess("dentist", "/hof/calculadora"), true);
+assert.equal(canAccess("receptionist", "/hof/calculadora"), false);
+assert.equal(canAccess("finance", "/hof/calculadora"), false);
+assert.equal(canAccessStrict("dentist", "/hof/calculadora"), true);
 console.log("roles: ok");
 
 assert.equal(fillTemplate("Oi {nome}, {data} {hora} com {profissional}", { nome: "Ana", data: "10/12", hora: "09:00", profissional: "Dra. Lu" }), "Oi Ana, 10/12 09:00 com Dra. Lu");
