@@ -1,2 +1,2 @@
-/** Harmonização orofacial (faceograma) escondida da interface. Dados e código seguem intactos; mude para true para reativar. */
-export const HOF_ENABLED = false;
+/** Harmonização orofacial (faceograma). Reativada em 2026-12-23. Para esconder de novo: false (dados e código seguem intactos). */
+export const HOF_ENABLED = true;
