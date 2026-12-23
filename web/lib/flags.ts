@@ -2,6 +2,6 @@
 export const HOF_ENABLED = true;
 
 /** Anamnese v2 (seções, quadro "para conferir", folha A4). Desligada até o dono testar. */
-export const ANAMNESE_V2 = false;
+export const ANAMNESE_V2 = true;
 /** Orientações / pós-operatório. Desligada até o dono testar. */
-export const ORIENTACOES = false;
+export const ORIENTACOES = true;
