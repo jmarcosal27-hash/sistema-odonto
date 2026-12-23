@@ -59,6 +59,7 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
           </Field>
           <Field label="Unidade">{(id) => <Select id={id} value={sumMode ? "U" : unit} disabled={sumMode} onChange={(e) => setUnit(e.target.value as HofUnit)}>{HOF_UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</Select>}</Field>
         </div>
+        {TOXIN_TOOLS && <p className="text-sm"><a href="/hof/calculadora" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center font-semibold text-brand underline">Calculadora de toxina<span className="sr-only"> (abre em nova aba, sem fechar esta janela)</span></a></p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Valor (R$)" hint="Em branco = definir depois">{(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0,00" />}</Field>
           <Field label="Dentista">{(id) => <Input id={id} value={dentist} maxLength={120} onChange={(e) => setDentist(e.target.value)} placeholder="Nome do profissional" />}</Field>

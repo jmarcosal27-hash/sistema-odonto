@@ -152,7 +152,10 @@ function PlanEditor() {
               <h2 className="font-semibold">Faceograma (HOF)</h2>
               <p className="text-xs text-ink-muted">Escolha as regiões, desenhe os pontos de aplicação e adicione o procedimento.</p>
             </div>
-            <Button size="sm" disabled={!hofRegions.length} onClick={() => setHofDialog(true)}><Plus className="size-4" />Adicionar procedimento</Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {TOXIN_TOOLS && <a href="/hof/calculadora" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-brand hover:bg-brand-soft sm:min-h-9">Calculadora de toxina<span className="sr-only"> (abre em nova aba)</span></a>}
+              <Button size="sm" disabled={!hofRegions.length} onClick={() => setHofDialog(true)}><Plus className="size-4" />Adicionar procedimento</Button>
+            </div>
           </div>
           <HofFaceogram face={hofFace} onFace={setHofFace} regions={hofRegions} shapes={hofShapes} onShapes={setHofShapes}
             onToggleRegion={(id) => setHofRegions((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))}

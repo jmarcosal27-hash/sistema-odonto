@@ -57,7 +57,7 @@ const TABS: NavItem[] = [
 const TITLES: [string, string][] = [
   ["/indicadores", "Indicadores"], ["/atendimentos/parados", "Tratamentos parados"], ["/plano", "Plano de tratamento"], ["/orcamentos", "Orçamentos"], ["/vendas", "Vendas"], ["/protese", "Controle de prótese"], ["/estoque", "Estoque"], ["/atendimentos", "Atendimentos"],
   ["/pacientes", "Pacientes"], ["/agenda", "Agenda"], ["/financeiro", "Financeiro"], ["/caixa", "Caixa"], ["/convenios", "Convênios"],
-  ["/tabela", "Tabela de preços"], ["/ajustes/conta", "Sua assinatura"], ["/ajustes", "Ajustes"],
+  ["/tabela", "Tabela de preços"], ["/hof/calculadora", "Calculadora de toxina"], ["/ajustes/toxinas", "Marcas de toxina"], ["/ajustes/conta", "Sua assinatura"], ["/ajustes", "Ajustes"],
 ];
 
 function isActive(path: string, href: string) {
