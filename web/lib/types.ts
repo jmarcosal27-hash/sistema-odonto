@@ -293,9 +293,27 @@ export interface AnamnesisQuestion {
   kind: "yesno" | "text";
   /** Resposta "sim" vira alerta na ficha (ex.: alergia, anticoagulante). */
   alert?: boolean;
+  /** Seção da ficha (modelo v2). Sem seção = modelo antigo, lista plana. */
+  section?: AnamnesisSectionId;
+  /** Contextos em que a pergunta aparece; ausente = em todos. Perguntas de base nunca saem da ficha. */
+  contexts?: AnamnesisContext[];
+  /** Pergunta de base: pode ter o texto adaptado, mas não sai da ficha. */
+  core?: boolean;
+  /** Entra no quadro "Para conferir antes do atendimento" quando a resposta pede conversa. */
+  summaryKey?: AnamnesisSummaryKey;
+  /** Texto de apoio curto, em linguagem simples. */
+  help?: string;
 }
 
-export interface AnamnesisTemplate { id: string; name: string; questions: AnamnesisQuestion[]; createdAt: string }
+export type AnamnesisSectionId = "identificacao" | "motivo" | "alergias_medicamentos" | "coracao_sangue" | "saude_geral" | "saude_bucal" | "habitos";
+export type AnamnesisContext = "geral" | "cirurgia" | "hof" | "orto";
+export type AnamnesisSummaryKey = "alergia" | "pressao" | "diabetes" | "medicamentos" | "anticoagulante" | "gestacao" | "cardiaco";
+
+export interface AnamnesisTemplate {
+  id: string; name: string; questions: AnamnesisQuestion[]; createdAt: string;
+  /** Quem revisou clinicamente o modelo. Sem isso, a interface mostra "modelo não revisado" e o PDF sai com marca d'água de rascunho. */
+  reviewedBy?: string; reviewedAt?: string;
+}
 
 /** Resposta guardada com cópia do texto da pergunta (o modelo pode mudar depois). */
 /** Resposta explícita. Sem resposta = campo ausente (nunca vira "não"). */
@@ -639,4 +657,50 @@ export interface BillingItem {
   glossCents: number;
   glossReason?: string;
   status: BillingItemStatus;
+}
+
+
+// ---------- Orientações / pós-operatório ----------
+export type PostopPeriod = "primeiras_24h" | "dias_2_3" | "dias_4_7" | "depois";
+export type PostopBlockKind = "fazer" | "evitar" | "procurar" | "informacao";
+
+/** Um item de orientação, removível pelo profissional (remover não apaga o modelo, só deste documento). */
+export interface PostopBlock { id: string; period: PostopPeriod; kind: PostopBlockKind; text: string }
+
+export interface PostopTemplate {
+  id: string;
+  /** Chave estável do modelo da casa (ex. "extracao_simples"); modelos próprios da clínica não têm. */
+  key?: string;
+  name: string;
+  area: string;
+  /** Texto de abertura em linguagem simples. */
+  intro: string;
+  blocks: PostopBlock[];
+  /** Sem medicamento nem dose: a prescrição é transcrita pelo profissional em cada documento. */
+  reviewedBy?: string; reviewedAt?: string;
+  createdAt: string;
+}
+
+/** Documento entregue ao paciente. Depois de entregue, é imutável (correção = novo documento). */
+export interface PostopRecord {
+  id: string;
+  patientId: string;
+  templateId?: string;
+  templateName: string;
+  procedureLabel: string;
+  /** Dentes FDI (11–48, 51–85) ou arcadas ("superior", "inferior"). */
+  teeth: number[];
+  arches: ("superior" | "inferior")[];
+  intro: string;
+  blocks: PostopBlock[];
+  /** Transcrita pelo profissional; o sistema nunca sugere. */
+  medication?: string;
+  returnOn?: string; // yyyy-mm-dd
+  returnTime?: string; // HH:MM
+  appointmentId?: string;
+  note?: string;
+  issuedOn: string; // yyyy-mm-dd
+  deliveredAt?: string;
+  professionalName?: string;
+  createdAt: string;
 }
