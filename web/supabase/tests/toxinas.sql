@@ -218,7 +218,7 @@ begin
   begin insert into toxin_brands (clinic_id, name, vial_units, dilutions) values (c, 'Recepção', 5, vd); raise exception 'recepção criou marca';
   exception when insufficient_privilege then null; end;
   begin insert into toxin_brands (clinic_id, name, vial_units, dilutions, verified_by, verified_at) values (c, 'Recepção conferida', 5, vd, 'Recepção', now()); raise exception 'recepção criou marca já conferida';
-  exception when insufficient_privilege then null; end;
+  exception when sqlstate 'P0001' or insufficient_privilege then if sqlerrm = 'recepção criou marca já conferida' then raise; end if; end; -- o gatilho BEFORE recusa (P0001) antes da RLS
   update toxin_brands set notes = 'x' where id = b_dent; get diagnostics n = row_count; if n <> 0 then raise exception 'recepção alterou marca'; end if;
   update toxin_brands set vial_units = 1 where id = b_dent; get diagnostics n = row_count; if n <> 0 then raise exception 'recepção alterou números'; end if;
   update toxin_brands set verified_by = 'Recepção', verified_at = now() where id = b_own; get diagnostics n = row_count; if n <> 0 then raise exception 'recepção conferiu marca'; end if;
