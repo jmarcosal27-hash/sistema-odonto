@@ -8,6 +8,9 @@ export const MAX_DILUTION_LABEL = 40;
 export const MAX_DILUTIONS = 4;
 export const MAX_VIAL_UNITS = 100000;
 export const MAX_DILUTION_ML = 100;
+// Mínimos de sanidade (só evitam números microscópicos que estouram a conta; NÃO são dado clínico). Iguais aos do banco e da calculadora.
+export const MIN_VIAL_UNITS = 0.01;
+export const MIN_DILUTION_ML = 0.01;
 export const MIN_UNIT_FACTOR = 0.01;
 export const MAX_UNIT_FACTOR = 100;
 export const MAX_NOTES = 500;
@@ -23,6 +26,9 @@ function hasAtMostDecimals(n: number, places: number): boolean {
   return Math.abs(n * f - Math.round(n * f)) < 1e-7;
 }
 
+/** Caractere de controle (inclui quebra de linha, tab e nulo). Espelha `~ '[[:cntrl:]]'` do banco. */
+const hasControl = (t: string) => /[\u0000-\u001f\u007f-\u009f]/.test(t);
+
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** Valida e normaliza uma marca (textos aparados). Lança Error com mensagem em português. */
@@ -30,8 +36,10 @@ export function validateBrand(input: BrandInput): CleanBrand {
   const name = (input?.name ?? "").trim();
   if (!name) throw new Error("Dê um nome à marca.");
   if (name.length > MAX_BRAND_NAME) throw new Error(`O nome da marca pode ter no máximo ${MAX_BRAND_NAME} letras.`);
+  if (hasControl(name)) throw new Error("O nome da marca não pode ter quebra de linha nem caracteres invisíveis.");
 
   if (!isNum(input.vialUnits) || input.vialUnits <= 0) throw new Error("Informe as unidades por frasco (maior que zero), como está na bula.");
+  if (input.vialUnits < MIN_VIAL_UNITS) throw new Error(`As unidades por frasco devem ser no mínimo ${String(MIN_VIAL_UNITS).replace(".", ",")}.`);
   if (input.vialUnits > MAX_VIAL_UNITS) throw new Error(`As unidades por frasco podem ser no máximo ${MAX_VIAL_UNITS}.`);
   if (!hasAtMostDecimals(input.vialUnits, 2)) throw new Error("As unidades por frasco aceitam no máximo 2 casas decimais.");
 
@@ -41,10 +49,19 @@ export function validateBrand(input: BrandInput): CleanBrand {
     const label = (d?.label ?? "").trim();
     if (!label) throw new Error(`Dê um nome à diluição ${i + 1}.`);
     if (label.length > MAX_DILUTION_LABEL) throw new Error(`O nome da diluição pode ter no máximo ${MAX_DILUTION_LABEL} letras.`);
+    if (hasControl(label)) throw new Error(`O nome da diluição ${i + 1} não pode ter quebra de linha nem caracteres invisíveis.`);
     if (!isNum(d.ml) || d.ml <= 0) throw new Error(`Informe os mL da diluição "${label}" (maior que zero).`);
     if (d.ml > MAX_DILUTION_ML) throw new Error(`Os mL da diluição "${label}" podem ser no máximo ${MAX_DILUTION_ML}.`);
+    if (d.ml < MIN_DILUTION_ML) throw new Error(`Os mL da diluição "${label}" devem ser no mínimo ${String(MIN_DILUTION_ML).replace(".", ",")}.`);
+    if (!hasAtMostDecimals(d.ml, 2)) throw new Error(`Os mL da diluição "${label}" aceitam no máximo 2 casas decimais.`);
     return { label, ml: d.ml };
   });
+  const seen = new Set<string>();
+  for (const d of dilutions) {
+    const k = d.label.toLowerCase();
+    if (seen.has(k)) throw new Error(`Já existe uma diluição chamada "${d.label}" nesta marca. Use nomes diferentes.`);
+    seen.add(k);
+  }
 
   if (!isNum(input.unitFactor)) throw new Error("Informe o fator de equivalência (use 1 se as unidades são iguais).");
   if (input.unitFactor < MIN_UNIT_FACTOR || input.unitFactor > MAX_UNIT_FACTOR) throw new Error(`O fator de equivalência deve ficar entre ${MIN_UNIT_FACTOR} e ${MAX_UNIT_FACTOR}.`);
@@ -88,5 +105,6 @@ export function nameTaken(brands: Pick<ToxinBrand, "id" | "name">[], name: strin
 }
 
 export const ERR_BRAND_DUPLICATE = "Já existe uma marca com esse nome nesta clínica.";
+export const ERR_BRAND_CHANGED = "A marca foi alterada por outra pessoa. Recarregue e confira de novo.";
 export const ERR_BRAND_NOT_FOUND = "Marca não encontrada.";
 export const ERR_ONLY_CLINICAL = "Só o dono e o dentista cadastram e conferem marcas de toxina.";

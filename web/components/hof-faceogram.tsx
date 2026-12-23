@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Eraser, Maximize2, Minimize2, MousePointer2, MoveUpRight, Minus, CircleDot, Undo2, Trash2, TriangleAlert } from "lucide-react";
 import type { HofFace, HofShape } from "@/lib/types";
-import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_REGIONS_BY_FACE, HOF_VIEW, cleanDose, hofFaceSrc, markDoses, pointsWithoutDose, setDose, totalDose } from "@/lib/hof";
+import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_REGIONS_BY_FACE, HOF_VIEW, cleanDose, doseProblem, hofFaceSrc, markDoses, pointsWithoutDose, setDose, totalDose } from "@/lib/hof";
 import { TOXIN_TOOLS } from "@/lib/flags";
 import { uid } from "@/lib/format";
 import { Segmented, cx, lockBodyScroll } from "./ui";
@@ -210,29 +210,30 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
 function DoseEditor({ n, dose, onDose }: { n: number; dose?: number; onDose: (d: number | undefined) => void }) {
   const id = useId();
   const [text, setText] = useState(dose === undefined ? "" : fmtDose(dose));
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState<string | undefined>();
   const commit = () => {
     const t = text.trim();
-    if (!t) { setErr(false); onDose(undefined); return; }
-    const d = cleanDose(Number(t.replace(",", ".")));
-    if (d === undefined) { setErr(true); return; }
-    setErr(false); setText(fmtDose(d)); onDose(d);
+    if (!t) { setErr(undefined); onDose(undefined); return; }
+    const n = Number(t.replace(",", "."));
+    const d = cleanDose(n);
+    if (d === undefined) { setErr(doseProblem(n)); return; }
+    setErr(undefined); setText(fmtDose(d)); onDose(d);
   };
   return (
     <div data-dose-field className="mx-auto flex w-full max-w-[26rem] flex-wrap items-end gap-2 rounded-lg border border-border-strong bg-surface-100 p-2.5">
       <div className="min-w-0 flex-1 basis-40">
         <label htmlFor={id} className="mb-1 block text-sm font-semibold">Dose neste ponto (U)<span className="sr-only"> (ponto {n})</span></label>
-        <input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder="0" aria-invalid={err || undefined} aria-describedby={err ? `${id}-e` : undefined}
-          onChange={(e) => { setText(e.target.value); setErr(false); }} onBlur={commit}
+        <input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder="0" aria-invalid={!!err || undefined} aria-describedby={err ? `${id}-e` : undefined}
+          onChange={(e) => { setText(e.target.value); setErr(undefined); }} onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commit(); }
-            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setText(dose === undefined ? "" : fmtDose(dose)); setErr(false); }
+            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setText(dose === undefined ? "" : fmtDose(dose)); setErr(undefined); }
           }}
           className={cx("h-11 w-full rounded-md border bg-surface-200 px-3 text-base focus-visible:outline-2 focus-visible:outline-[#ff3d00]", err ? "border-danger" : "border-border-strong")} />
       </div>
-      <button type="button" disabled={dose === undefined && !text} onClick={() => { setText(""); setErr(false); onDose(undefined); }}
+      <button type="button" disabled={dose === undefined && !text} onClick={() => { setText(""); setErr(undefined); onDose(undefined); }}
         className="h-11 rounded-md border border-border-strong px-3 text-sm hover:bg-surface-300 disabled:opacity-40">Remover dose</button>
-      {err && <p id={`${id}-e`} role="alert" className="basis-full text-sm font-semibold text-danger">Use um número maior que 0 e até 9999.</p>}
+      {err && <p id={`${id}-e`} role="alert" className="basis-full text-sm font-semibold text-danger">{err}</p>}
     </div>
   );
 }

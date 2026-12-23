@@ -14,10 +14,9 @@ export function warningText(w: Warning, r: DoseResult): string {
   }
 }
 
-/** Pode mostrar "marque até o risquinho"? Não mostra quando a leitura seria enganosa. */
+/** Pode mostrar "puxe até o risquinho"? Não mostra quando a leitura seria enganosa (r.blocking). */
 export function canShowMark(r: DoseResult): boolean {
-  if (!r.ok) return false;
-  return !r.warnings.some((w) => w.code === "exceeds_syringe" || w.code === "exceeds_vial" || w.code === "tiny_volume") && r.roundedMarks >= 1;
+  return r.ok && !r.blocking;
 }
 
 /** Chave estável de uma diluição (rótulo + mL), para a escolha não trocar sozinha se a marca for editada. */

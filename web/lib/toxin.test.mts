@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  calcDose, concentration, vialPlan, vialExpiry, vialRemaining, isVialExpired,
+  calcDose, concentration, vialPlan, MAX_VIAL_HOURS, vialExpiry, vialRemaining, isVialExpired,
   formatMl, formatUnits, formatPct,
   type DilutionInput, type Syringe,
 } from "./toxin.ts";
@@ -163,23 +163,74 @@ assert.equal(concentration({ vialUnits: 100, diluentMl: 0, unitFactor: 1 }), 0);
   assert.equal(p.perPoint.length, 3);
   assert.equal(p.perPoint[1].ml, 0.4);
   // com fator 2: 70 unidades; 4 pontos de 30 -> 120*... = 4*60 = 240 -> 3 frascos, sobra 0
-  const q = vialPlan({ ...dil, unitFactor: 2 }, syr, [30, 30, 30, 30]);
+  const q = vialPlan({ ...dil, unitFactor: 2 }, { label: "g", capacityMl: 5, marks: 100 }, [30, 30, 30, 30]);
   assert.equal(q.totalBrandUnits, 240);
   assert.equal(q.vialsNeeded, 3);
   assert.equal(q.vialUnitsLeft, 0);
   // exatamente 100 -> 1 frasco, sobra 0 ; 100,1 -> 2 frascos
   assert.equal(vialPlan(dil, syr, [50, 50]).vialsNeeded, 1);
-  assert.equal(vialPlan(dil, syr, [50, 50.1]).vialsNeeded, 2);
+  assert.equal(vialPlan(dil, { label: "g", capacityMl: 5, marks: 100 }, [50, 50.1]).vialsNeeded, 2);
   // 0,1+0,2 sem ruido
   assert.equal(vialPlan(dil, syr, [0.1, 0.2]).totalBrandUnits, 0.3);
   // lista vazia / invalida
   const v = vialPlan(dil, syr, []);
-  assert.deepEqual([v.totalBrandUnits, v.vialsNeeded, v.vialUnitsLeft], [0, 0, 100]);
+  assert.deepEqual([v.totalBrandUnits, v.vialsNeeded, v.vialUnitsLeft, v.allOk, v.invalidCount], [0, 0, 100, true, 0]);
+  // ponto invalido: allOk falso e contagem de frascos NAO confiavel (null), nunca "0 frascos"
   const w = vialPlan(dil, syr, [10, -1]);
   assert.equal(w.totalBrandUnits, 10);
   assert.equal(w.perPoint[1].ok, false);
+  assert.equal(w.invalidCount, 1);
+  assert.equal(w.allOk, false);
+  assert.equal(w.vialsNeeded, null);
+  assert.equal(w.vialUnitsLeft, null);
+  // diluicao invalida
   const z = vialPlan({ ...dil, vialUnits: 0 }, syr, [10]);
-  assert.deepEqual([z.totalBrandUnits, z.vialsNeeded, z.vialUnitsLeft], [0, 0, 0]);
+  assert.deepEqual([z.totalBrandUnits, z.vialsNeeded, z.vialUnitsLeft, z.allOk, z.invalidCount], [0, null, null, false, 1]);
+  assert.equal(vialPlan({ ...dil, vialUnits: 0 }, syr, []).allOk, false);
+  // ponto calculado mas bloqueado (nao cabe na seringa): allOk falso
+  const bl = vialPlan(dil, syr, [10, 60]);
+  assert.equal(bl.invalidCount, 0);
+  assert.equal(bl.blockedCount, 1);
+  assert.equal(bl.allOk, false);
+  assert.equal(bl.vialsNeeded, null);
+  // total entregue = soma dos roundedBrandUnits (2,5 un. em 100/mL e 1 mL/100 -> 3 marcas -> 3 un.)
+  const dd = vialPlan({ vialUnits: 100, diluentMl: 1, unitFactor: 1 }, syr, [2.5, 2.5]);
+  assert.equal(dd.totalBrandUnits, 5);
+  assert.equal(dd.deliveredBrandUnits, 6);
+  assert.equal(dd.allOk, true);
+}
+
+// calcDose: saida nao finita vira entrada invalida (antes dava ok:true com Infinity/NaN)
+{
+  for (const [i, sy] of [
+    [{ vialUnits: 1e-320, diluentMl: 2, unitFactor: 1 }, syr],
+    [dil, { label: "t", capacityMl: 1e-320, marks: 100 }],
+    [{ vialUnits: 100, diluentMl: 1e-320, unitFactor: 1 }, syr],
+  ] as [DilutionInput, Syringe][]) {
+    const r = calcDose(i, sy, 10);
+    assert.equal(r.ok, false);
+    assert.equal(r.blocking, true);
+    assert.equal(r.warnings[0].code, "invalid_input");
+    for (const k of ["ml", "marks", "roundedMarks", "roundedMl", "brandUnits", "roundedBrandUnits", "errorPct"] as const) assert.ok(Number.isFinite(r[k]), k);
+  }
+  // minimos de sanidade: 0,01 ainda vale, abaixo nao
+  assert.equal(calcDose({ vialUnits: 0.01, diluentMl: 0.01, unitFactor: 1 }, { label: "m", capacityMl: 0.01, marks: 1 }, 0.01).ok, true);
+  assert.equal(calcDose({ ...dil, vialUnits: 0.009 }, syr, 1).ok, false);
+  assert.equal(calcDose({ ...dil, diluentMl: 0.009 }, syr, 1).ok, false);
+  assert.equal(calcDose(dil, { ...syr, capacityMl: 0.009 }, 1).ok, false);
+}
+
+// blocking
+{
+  assert.equal(calcDose(dil, syr, 10).blocking, false);
+  assert.equal(calcDose(dil, syr, 60).blocking, true); // exceeds_syringe
+  assert.equal(calcDose({ ...dil, unitFactor: 2 }, syr, 60).blocking, true); // exceeds_vial
+  assert.equal(calcDose({ vialUnits: 100, diluentMl: 1, unitFactor: 1 }, syr, 0.9).blocking, true); // tiny_volume
+  assert.equal(calcDose(dil, syr, 0).blocking, true); // invalida
+  // rounding_error_high sozinho nao bloqueia
+  const r = calcDose({ vialUnits: 100, diluentMl: 1, unitFactor: 1 }, syr, 9.5);
+  assert.ok(r.warnings.some((w) => w.code === "rounding_error_high"));
+  assert.equal(r.blocking, false);
 }
 
 // validade: parametro de horas (valores fictícios)
@@ -192,6 +243,29 @@ assert.equal(vialExpiry("2028-02-28T23:00:00.000Z", 2), "2028-02-29T01:00:00.000
 assert.equal(vialExpiry("2026-12-31T23:30:00.000Z", 1), "2027-01-01T00:30:00.000Z"); // vira o ano
 assert.equal(vialExpiry("2026-03-10T08:00:00-03:00", 1), "2026-03-10T12:00:00.000Z"); // offset
 assert.equal(vialExpiry("lixo", 6), "");
+// somente ISO estrito COM fuso
+assert.equal(vialExpiry("2026-03-10T08:00:00Z", 1), "2026-03-10T09:00:00.000Z");
+assert.equal(vialExpiry("2026-03-10T08:00Z", 1), "2026-03-10T09:00:00.000Z");
+assert.equal(vialExpiry("2026-03-10T08:00:00+0300", 1), "2026-03-10T06:00:00.000Z");
+assert.equal(vialExpiry("2026-03-10T08:00:00", 1), ""); // sem fuso
+assert.equal(vialExpiry("2026-03-10", 1), "");
+assert.equal(vialExpiry("1", 1), "");
+assert.equal(vialExpiry("2000", 1), "");
+assert.equal(vialExpiry(1767225600000 as unknown as string, 1), "");
+assert.equal(vialExpiry("2026-02-30T08:00:00Z", 1), ""); // dia que nao existe
+assert.equal(vialExpiry("2026-03-10T24:00:00Z", 1), "");
+assert.equal(vialExpiry("2026-13-10T08:00:00Z", 1), "");
+assert.equal(vialExpiry("2026-03-10T08:60:00Z", 1), "");
+assert.equal(vialExpiry("2026-03-10T08:00:60Z", 1), "");
+assert.equal(vialExpiry("2026-03-10T08:00:00+25:00", 1), "");
+assert.equal(vialExpiry("2026-03-10T08:00:00Z\n", 1), "");
+assert.equal(vialExpiry("2028-02-29T08:00:00Z", 1), "2028-02-29T09:00:00.000Z");
+assert.equal(vialExpiry("2026-02-29T08:00:00Z", 1), ""); // 2026 nao e bissexto
+// teto de horas
+assert.equal(vialExpiry("2026-03-10T08:00:00Z", MAX_VIAL_HOURS) === "", false);
+assert.equal(vialExpiry("2026-03-10T08:00:00Z", MAX_VIAL_HOURS + 1), "");
+assert.equal(vialExpiry("2026-03-10T08:00:00Z", Infinity), "");
+assert.equal(vialExpiry("2026-03-10T08:00:00Z", 1e12), "");
 assert.equal(vialExpiry("2026-03-10T08:00:00.000Z", 0), "");
 assert.equal(vialExpiry("2026-03-10T08:00:00.000Z", -2), "");
 assert.equal(vialExpiry("2026-03-10T08:00:00.000Z", NaN), "");
@@ -207,6 +281,14 @@ assert.equal(vialExpiry("2026-03-10T08:00:00.000Z", NaN), "");
 
   assert.equal(isVialExpired("lixo", "2026-03-10T14:00:00.000Z"), true);
   assert.equal(isVialExpired(exp, "lixo"), true);
+  // so ISO estrito com fuso, nos DOIS parametros; o resto conta como vencido
+  for (const bad of ["1", "2000", "2026-03-10", "2026-03-10T08:00:00", "2026-02-30T08:00:00Z", "2026-03-10T24:00:00Z", ""]) {
+    assert.equal(isVialExpired(bad, "2020-01-01T00:00:00Z"), true, `validade ${bad}`);
+    assert.equal(isVialExpired("2099-01-01T00:00:00Z", bad), true, `agora ${bad}`);
+  }
+  assert.equal(isVialExpired(1 as unknown as string, "2020-01-01T00:00:00Z"), true);
+  assert.equal(isVialExpired("2099-01-01T00:00:00Z", 0 as unknown as string), true);
+  assert.equal(isVialExpired("2099-01-01T00:00:00Z", "2020-01-01T00:00:00Z"), false);
 }
 
 // vialRemaining: nunca negativo, sem ruido

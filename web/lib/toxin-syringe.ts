@@ -10,6 +10,7 @@ export type SyringeRead =
   | { ok: false; capacityError?: string; marksError?: string };
 
 /** Limites de sanidade iguais aos de lib/toxin.ts (não são doses). */
+const MIN_CAPACITY_ML = 0.01;
 const MAX_CAPACITY_ML = 20;
 const MAX_MARKS = 1000;
 
@@ -18,6 +19,7 @@ export function readSyringe(f: SyringeFields): SyringeRead {
   const marks = parseWhole(f.marks);
   const capacityError = !f.capacity.trim() ? "Informe a capacidade da seringa em mL."
     : cap === null || cap <= 0 ? "Digite só números maiores que zero, como 1 ou 0,5."
+    : cap < MIN_CAPACITY_ML ? `A capacidade pode ser no mínimo ${String(MIN_CAPACITY_ML).replace(".", ",")} mL.`
     : cap > MAX_CAPACITY_ML ? `A capacidade pode ser no máximo ${MAX_CAPACITY_ML} mL.` : undefined;
   const marksError = !f.marks.trim() ? "Informe quantos risquinhos a seringa tem."
     : marks === null || marks < 1 ? "Digite um número inteiro de risquinhos, sem vírgula."

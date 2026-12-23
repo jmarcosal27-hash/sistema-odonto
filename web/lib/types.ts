@@ -91,6 +91,8 @@ export interface ToxinBrand {
   verifiedBy?: string;
   verifiedAt?: string; // ISO; preenchido pelo servidor
   createdAt: string;
+  /** ISO da última edição de CONTEÚDO (números ou observações); conferir não muda. Serve para a conferência não valer sobre números que mudaram. */
+  updatedAt: string;
 }
 
 export type HofUnit = "U" | "mL" | "seringa";

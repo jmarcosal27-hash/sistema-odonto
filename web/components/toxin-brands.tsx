@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CircleAlert, Pencil, Plus, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { api, useDb, useRemoteState } from "@/lib/store";
 import { dateBR } from "@/lib/format";
-import { MAX_BRAND_NAME, MAX_DILUTIONS, MAX_DILUTION_LABEL, MAX_NOTES, MAX_VERIFIER, MIN_VERIFIER, isBrandVerified, nameTaken, sameNumbers, validateBrand } from "@/lib/toxin-checks";
+import { ERR_BRAND_CHANGED, MAX_BRAND_NAME, MAX_DILUTIONS, MAX_DILUTION_LABEL, MAX_NOTES, MAX_VERIFIER, MIN_VERIFIER, isBrandVerified, nameTaken, sameNumbers, validateBrand } from "@/lib/toxin-checks";
 import { formatMl, formatUnits } from "@/lib/toxin";
 import { emptyBrandForm, parseBrandForm, type BrandForm } from "@/lib/toxin-form";
 import { toFieldText } from "@/lib/num-input";
@@ -169,17 +169,26 @@ function VerifyDialog({ brand, onClose }: { brand: ToxinBrand; onClose: () => vo
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false); // a marca mudou: os números mostrados aqui não valem mais
   const nameBad = by.trim().length < MIN_VERIFIER;
   const submit = async () => {
     setTried(true); setError(null);
-    if (nameBad || !checked || saving) return;
+    if (nameBad || !checked || saving || stale) return;
     setSaving(true);
-    try { await api.toxins.verifyBrand(brand.id, by.trim()); toast("Marca conferida."); onClose(); }
-    catch (e) { setError(e instanceof Error ? e.message : "Não foi possível conferir."); setSaving(false); }
+    try {
+      // Passa o carimbo de edição que ESTA tela mostra: se mudou no meio, o servidor recusa.
+      await api.toxins.verifyBrand(brand.id, by.trim(), brand.updatedAt);
+      toast("Marca conferida."); onClose();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Não foi possível conferir.";
+      if (msg === ERR_BRAND_CHANGED) setStale(true); // os dados já foram recarregados; feche e abra de novo
+      setError(msg === ERR_BRAND_CHANGED ? `${msg} Feche esta janela e abra a conferência de novo.` : msg);
+      setSaving(false);
+    }
   };
   return (
     <Modal open onClose={onClose} title="Marcar como conferida" subtitle={brand.name}
-      footer={<><Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button><Button type="submit" form="toxin-verify-form" loading={saving} disabled={!checked}>Confirmar conferência</Button></>}>
+      footer={<><Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button><Button type="submit" form="toxin-verify-form" loading={saving} disabled={!checked || stale}>Confirmar conferência</Button></>}>
       <form id="toxin-verify-form" noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="space-y-1 rounded-md bg-surface-300 px-3 py-2 text-sm">
           <p className="font-semibold">Confira com a bula do fabricante:</p>

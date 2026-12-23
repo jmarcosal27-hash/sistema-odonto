@@ -28,6 +28,8 @@ assert.equal(toFieldText(NaN), "");
   if (!bad.ok) { assert.ok(bad.capacityError); assert.ok(bad.marksError); }
   assert.equal(readSyringe({ capacity: "0", marks: "10" }).ok, false);
   assert.equal(readSyringe({ capacity: "21", marks: "10" }).ok, false);
+  assert.equal(readSyringe({ capacity: "0,009", marks: "10" }).ok, false);
+  assert.equal(readSyringe({ capacity: "0,01", marks: "10" }).ok, true);
   assert.equal(readSyringe({ capacity: "1", marks: "0" }).ok, false);
   assert.equal(readSyringe({ capacity: "1", marks: "1001" }).ok, false);
 }

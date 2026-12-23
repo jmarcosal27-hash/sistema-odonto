@@ -36,6 +36,12 @@ const dil = { vialUnits: 40, diluentMl: 2, unitFactor: 1 };
   assert.equal(canShowMark(r), false);
   assert.equal(r.ok, false);
 }
+{ // canShowMark e exatamente !blocking (sem lógica duplicada)
+  for (const d of [0, 0.1, 0.7, 4, 50]) for (const sy of [syr, { label: "s", capacityMl: 0.1, marks: 10 }]) {
+    const r = calcDose(dil, sy, d);
+    assert.equal(canShowMark(r), r.ok && !r.blocking);
+  }
+}
 { // chave de diluição
   const b = { id: "1", name: "n", vialUnits: 10, unitFactor: 1, createdAt: "", dilutions: [{ label: "A", ml: 1 }, { label: "A", ml: 2 }] };
   assert.equal(findDilution(b, dilutionKey({ label: "A", ml: 2 }))?.ml, 2);

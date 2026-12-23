@@ -22,6 +22,18 @@ assert.throws(() => validateBrand({ ...base, vialUnits: Infinity }), /frasco/);
 assert.throws(() => validateBrand({ ...base, vialUnits: 100001 }), /100000/);
 assert.equal(validateBrand({ ...base, vialUnits: 100000 }).vialUnits, 100000);
 assert.equal(validateBrand({ ...base, vialUnits: 0.01 }).vialUnits, 0.01);
+assert.throws(() => validateBrand({ ...base, vialUnits: 0.001 }), /2 casas|mínimo/);
+assert.throws(() => validateBrand({ ...base, vialUnits: 1e-320 }), /mínimo/);
+assert.throws(() => validateBrand({ ...base, dilutions: [{ label: "a", ml: 1e-320 }] }), /mínimo/);
+assert.throws(() => validateBrand({ ...base, dilutions: [{ label: "a", ml: 0.001 }] }), /mínimo|2 casas/);
+assert.throws(() => validateBrand({ ...base, dilutions: [{ label: "a", ml: 1.234 }] }), /2 casas/);
+assert.equal(validateBrand({ ...base, dilutions: [{ label: "a", ml: 0.01 }] }).dilutions[0].ml, 0.01);
+// caracteres de controle e rótulos repetidos
+assert.throws(() => validateBrand({ ...base, name: "Marca\nX" }), /quebra de linha/);
+assert.throws(() => validateBrand({ ...base, name: "Marca\u0000X" }), /quebra de linha/);
+assert.throws(() => validateBrand({ ...base, dilutions: [{ label: "A\tB", ml: 1 }] }), /quebra de linha/);
+assert.throws(() => validateBrand({ ...base, dilutions: [{ label: "Dil", ml: 1 }, { label: " dil ", ml: 2 }] }), /diluição chamada/);
+assert.equal(validateBrand({ ...base, dilutions: [{ label: "Dil", ml: 1 }, { label: "Outra", ml: 1 }] }).dilutions.length, 2);
 assert.throws(() => validateBrand({ ...base, vialUnits: 1.005 }), /2 casas/);
 assert.equal(validateBrand({ ...base, vialUnits: 12.34 }).vialUnits, 12.34);
 

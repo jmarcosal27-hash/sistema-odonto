@@ -199,7 +199,7 @@ export function ToxinCalculator() {
 function ResultView({ r, syringe, input, brand }: { r: DoseResult; syringe: Syringe; input: DilutionInput; brand: ToxinBrand }) {
   const conc = concentration(input);
   const factor = brand.unitFactor;
-  const showMark = canShowMark(r);
+  const showMark = canShowMark(r); // = r.ok && !r.blocking
   return (
     <>
       {showMark ? (
@@ -207,6 +207,7 @@ function ResultView({ r, syringe, input, brand }: { r: DoseResult; syringe: Syri
           <p className="text-sm font-semibold">Puxe a seringa até o risquinho</p>
           <p className="text-6xl font-bold leading-tight tabular-nums">{r.roundedMarks}</p>
           <p className="text-sm">de {syringe.marks} risquinhos · volume de <strong className="tabular-nums">{formatMl(r.roundedMl)} mL</strong></p>
+          <p className="text-sm">entrega <strong className="tabular-nums">{formatUnits(r.roundedBrandUnits)} un. da marca</strong> · diferença <strong className="tabular-nums">{formatPct(r.errorPct)}</strong></p>
         </div>
       ) : r.ok ? (
         <p role="alert" className="flex items-start gap-2 rounded-lg border-2 border-danger bg-danger-soft px-4 py-3 font-semibold text-danger">
@@ -236,7 +237,7 @@ function VialPlan({ input, syringe, brand, points, setPoints }: {
   const plan = useMemo(() => (input && syringe && !anyInvalid && filled.length ? vialPlan(input, syringe, filled.map((p) => p.n as number)) : null), [input, syringe, anyInvalid, filled]);
   if (!input || !syringe) return <p className="text-sm text-ink-muted">Escolha marca, diluição e seringa acima para usar o plano.</p>;
   const set = (i: number, v: string) => setPoints(points.map((p, k) => (k === i ? v : p)));
-  const left = plan && brand ? vialLeftover(plan.totalBrandUnits, plan.vialsNeeded, brand.vialUnits) : 0;
+  const left = plan && brand && plan.allOk && plan.vialsNeeded !== null ? vialLeftover(plan.totalBrandUnits, plan.vialsNeeded, brand.vialUnits) : 0;
   const slot = parsed.map((p, i) => (p.text ? parsed.slice(0, i).filter((q) => q.text).length : -1));
   return (
     <div className="space-y-3">
@@ -265,12 +266,17 @@ function VialPlan({ input, syringe, brand, points, setPoints }: {
       <div aria-live="polite" className="rounded-md border border-border px-3 py-2">
         {anyInvalid ? <p className="flex items-start gap-2 text-sm font-semibold text-danger"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />Corrija os pontos marcados: sem isso o total não é calculado.</p>
           : !plan ? <p className="text-sm text-ink-muted">Digite a dose de cada ponto para ver o total.</p>
-          : (
+          : !plan.allOk ? (
+            <div role="alert" className="space-y-1 text-sm font-semibold text-danger">
+              <p className="flex items-start gap-2"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />Não é possível confiar na contagem de frascos: {plan.invalidCount > 0 ? `${plan.invalidCount} ${plan.invalidCount === 1 ? "ponto não pôde ser calculado" : "pontos não puderam ser calculados"}` : ""}{plan.invalidCount > 0 && plan.blockedCount > 0 ? " e " : ""}{plan.blockedCount > 0 ? `${plan.blockedCount} ${plan.blockedCount === 1 ? "ponto está marcado" : "pontos estão marcados"} como “não use”` : ""}.</p>
+              <p className="font-normal text-ink">Corrija os pontos com aviso (ou remova-os) para ver o total e os frascos.  O total e a quantidade de frascos só aparecem quando todos os pontos estão sem aviso.</p>
+            </div>
+          ) : (
             <dl className="divide-y divide-border">
-              <Row label="Total">{formatUnits(plan.totalBrandUnits)} un. da marca</Row>
+              <Row label="Total desejado">{formatUnits(plan.totalBrandUnits)} un. da marca</Row>
+              <Row label="Total realmente entregue pela seringa">{formatUnits(plan.deliveredBrandUnits)} un. da marca</Row>
               <Row label="Frascos necessários">{plan.vialsNeeded}</Row>
               <Row label="Sobra no último frasco">{formatUnits(left)} un. da marca</Row>
-              {plan.perPoint.some((p) => !p.ok) && <p className="py-2 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="mr-1 inline size-4" />Algum ponto não pôde ser calculado.</p>}
             </dl>
           )}
       </div>

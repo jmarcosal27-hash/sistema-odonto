@@ -158,11 +158,23 @@ export const HOF_SUGGESTED_PRICES: Record<string, number> = {
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Dose válida: número finito > 0 e ≤ 9999, com até 2 casas (mesma regra do banco); senão undefined. */
+const hasMoreThan2Decimals = (d: number) => Math.abs(d * 100 - Math.round(d * 100)) > 1e-7;
+
+/**
+ * Dose válida: número finito > 0 e ≤ 9999, com NO MÁXIMO 2 casas (mesma regra do banco); senão undefined.
+ * Mais de 2 casas é rejeitado (não arredondado): nunca altera em silêncio o que o dentista digitou.
+ */
 export function cleanDose(d: unknown): number | undefined {
   if (typeof d !== "number" || !Number.isFinite(d) || d <= 0 || d > 9999) return undefined;
+  if (hasMoreThan2Decimals(d)) return undefined;
   const r = Math.round(d * 100) / 100;
   return r > 0 ? r : undefined;
+}
+/** Mensagem em português para uma dose rejeitada; undefined se a dose é válida. */
+export function doseProblem(d: unknown): string | undefined {
+  if (cleanDose(d) !== undefined) return undefined;
+  if (typeof d === "number" && Number.isFinite(d) && d > 0 && d <= 9999 && hasMoreThan2Decimals(d)) return "Use no máximo 2 casas decimais.";
+  return "Use um número maior que 0 e até 9999.";
 }
 /** Doses (U) dos pontos que têm dose. Setas e linhas não contam. */
 export const markDoses = (marks: HofShape[] | undefined): number[] =>
@@ -181,16 +193,20 @@ export function setDose(marks: HofShape[], id: string, dose: number | undefined)
     return d === undefined ? rest : { ...rest, dose: d };
   });
 }
-/** Texto curto do item: "N pontos · total X U" quando há dose por ponto. */
+/** Texto curto do item: "N pontos · total X U" quando há dose por ponto; acrescenta "(M sem dose)" se houver pontos sem dose. */
 export function doseSummary(marks: HofShape[] | undefined): string {
   const n = markDoses(marks).length;
-  return n ? `${n} ${n === 1 ? "ponto" : "pontos"} · total ${String(totalDose(marks)).replace(".", ",")} U` : "";
+  if (!n) return "";
+  const without = pointsWithoutDose(marks);
+  return `${n} ${n === 1 ? "ponto" : "pontos"} · total ${String(totalDose(marks)).replace(".", ",")} U${without > 0 ? ` (${without} sem dose)` : ""}`;
 }
 
 /** Valida e normaliza as formas (limita coordenadas ao viewBox). Mesmas regras de hof_marks_valid no banco. */
 export function cleanMarks(marks: HofShape[] | undefined): HofShape[] {
   const out: HofShape[] = [];
   for (const m of marks ?? []) {
+    // Mais de 2 casas: erro claro, em vez de arredondar ou sumir com o que foi digitado.
+    if (m.kind === "point" && typeof m.dose === "number" && doseProblem(m.dose) === "Use no máximo 2 casas decimais.") throw new Error(`Dose inválida em um ponto: ${doseProblem(m.dose)}`);
     const need = m.kind === "point" ? 1 : m.kind === "arrow" || m.kind === "line" ? 2 : 0;
     if (!need || m.points?.length !== need) continue;
     out.push({

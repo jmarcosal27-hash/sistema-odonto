@@ -24,7 +24,7 @@ import { ANAMNESE_V2_KEY, makeStamp, sameContent } from "./review";
 import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, sanitizeBlocks, type RecordInput, type TemplateInput } from "./postop-checks";
 import { POSOP_MODELOS } from "./content/posop-modelos";
 import { ANAMNESE_PADRAO_V2 } from "./content/anamnese-padrao";
-import { ERR_BRAND_DUPLICATE, ERR_BRAND_NOT_FOUND, ERR_ONLY_CLINICAL, checkVerifier, nameTaken, sameNumbers, validateBrand, type BrandInput } from "./toxin-checks";
+import { ERR_BRAND_CHANGED, ERR_BRAND_DUPLICATE, ERR_BRAND_NOT_FOUND, ERR_ONLY_CLINICAL, checkVerifier, nameTaken, sameNumbers, validateBrand, type BrandInput } from "./toxin-checks";
 import { normalizeQuestionText } from "./anamnesis-model";
 import { supabaseBrowser } from "./supabase/client";
 import { dateBR, todayISO, uid } from "./format";
@@ -360,6 +360,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       id: r.id as string, name: r.name as string, vialUnits: Number(r.vial_units), unitFactor: Number(r.unit_factor),
       dilutions: Array.isArray(r.dilutions) ? (r.dilutions as Row[]).map((d) => ({ label: String(d.label ?? ""), ml: Number(d.ml) })) : [],
       notes: s(r.notes), verifiedBy: s(r.verified_by), verifiedAt: s(r.verified_at), createdAt: r.created_at as string,
+      updatedAt: (r.updated_at as string) ?? (r.created_at as string),
     })),
     postopTemplates: (postopT as Row[]).map((r): PostopTemplate => ({
       id: r.id as string, key: s(r.key), name: r.name as string, area: (r.area as string) ?? "", intro: (r.intro as string) ?? "",
@@ -1269,13 +1270,21 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         if (res.error) throw dup(res.error) ? new Error(ERR_BRAND_DUPLICATE) : missingSchema(res.error) ? new Error(MIGRATION_MSG) : friendly(res.error);
         return (res.data as Row[])[0].id as string;
       }),
-      /** Confere a marca. A data e o usuário são do servidor (gatilho); aqui só vai o nome digitado. */
-      verifyBrand: (id: string, reviewer: string) => run(async () => {
+      /**
+       * Confere a marca. A data e o usuário são do servidor (gatilho); aqui só vai o nome digitado.
+       * Concorrência otimista: só confere se a marca ainda está como a tela mostrava (updated_at igual). Conferir não muda updated_at;
+       * qualquer mudança de números ou observações muda (gatilho), então 0 linhas = alguém editou no meio.
+       */
+      verifyBrand: (id: string, reviewer: string, expectedUpdatedAt: string) => run(async () => {
         guardWrite();
         if (ctx().session.role !== "owner" && ctx().session.role !== "dentist") throw new Error(ERR_ONLY_CLINICAL);
         const by = checkVerifier(reviewer);
-        const rows = await pq(ctx().sb.from("toxin_brands").update({ verified_by: by, verified_at: new Date().toISOString() }).eq("id", id).select("id")) as Row[];
-        if (!rows.length) throw new Error(NO_ROWS);
+        if (!expectedUpdatedAt) throw new Error(ERR_BRAND_CHANGED);
+        const rows = await pq(ctx().sb.from("toxin_brands").update({ verified_by: by, verified_at: new Date().toISOString() }).eq("id", id).eq("updated_at", expectedUpdatedAt).select("id")) as Row[];
+        if (!rows.length) {
+          await refresh().catch(() => undefined); // mostra a marca como está agora
+          throw new Error(ERR_BRAND_CHANGED);
+        }
       }),
       deleteBrand: (id: string) => run(async () => {
         guardWrite();
