@@ -353,6 +353,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
     })),
     odontograms: Object.fromEntries((odoR as Row[]).map((r) => [r.patient_id as string, { teeth: (r.teeth as OdontogramTeeth) ?? {}, updatedAt: r.updated_at as string }])),
     odontogramsUnavailable: odoMissing,
+    toxinBrands: [], // E2 substitui pela leitura do banco
     postopTemplates: (postopT as Row[]).map((r): PostopTemplate => ({
       id: r.id as string, key: s(r.key), name: r.name as string, area: (r.area as string) ?? "", intro: (r.intro as string) ?? "",
       blocks: sanitizeBlocks(r.blocks), reviewedBy: s(r.reviewed_by), reviewedAt: s(r.reviewed_at), createdAt: r.created_at as string,

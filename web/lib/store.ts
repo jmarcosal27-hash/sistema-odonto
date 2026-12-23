@@ -54,7 +54,7 @@ export function emptyDb(): Db {
     patients: [], events: [], customProcedures: [], prices: {}, plans: [],
     budgets: [], treatments: [], expenses: [], appointments: [],
     installments: [], waitlist: [], recall: {}, recallMonths: {},
-    clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [], postopTemplates: [], postopRecords: [],
+    clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [], postopTemplates: [], postopRecords: [], toxinBrands: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
     laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], rescheduleLog: [], rescheduleSince: new Date().toISOString(), inventoryProducts: [], inventoryLots: [], inventoryMovements: [], timeBlocks: [],
@@ -79,6 +79,7 @@ function migrate(db: Db): Db {
   db.clinicalNotes ??= [];
   db.anamnesisTemplates ??= [];
   db.postopTemplates ??= [];
+  db.toxinBrands ??= [];
   db.postopRecords ??= [];
   db.anamnesisRecords ??= [];
   db.medications ??= [];
