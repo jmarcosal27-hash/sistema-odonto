@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { ChevronDown, MessageCircle, Mail, Smartphone } from "lucide-react";
 import { Modal, Button, cx } from "./ui";
+import { BILLING_ENABLED } from "@/lib/billing";
 
 export const FAQ: { group: string; items: [string, string][] }[] = [
   {
@@ -34,7 +35,7 @@ export const FAQ: { group: string; items: [string, string][] }[] = [
     group: "Seus dados",
     items: [
       ["Posso baixar tudo?", "Sim. Ajustes › Seus dados tem a exportação completa e a exportação de pacientes em planilha."],
-      ["O que acontece se a assinatura vencer?", "Nada é apagado. Você continua entrando e consultando tudo; só não dá para registrar algo novo até renovar."],
+      ...(BILLING_ENABLED ? [["O que acontece se a assinatura vencer?", "Nada é apagado. Você continua entrando e consultando tudo; só não dá para registrar algo novo até renovar."]] as [string, string][] : []),
     ],
   },
 ];
