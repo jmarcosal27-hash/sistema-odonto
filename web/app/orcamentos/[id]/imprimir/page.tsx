@@ -6,8 +6,8 @@ import { PHASES } from "@/lib/catalog";
 import { dateBR, money, addDays } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { FaceStage } from "@/components/hof-faceogram";
-import { HOF_ENABLED } from "@/lib/flags";
-import { hofRegionLabel, productText } from "@/lib/hof";
+import { HOF_ENABLED, TOXIN_TOOLS } from "@/lib/flags";
+import { hofRegionLabel, productText, doseSummary } from "@/lib/hof";
 
 // Documento de orçamento para imprimir / salvar como PDF pelo navegador.
 // Layout próprio. A geração de PDF no servidor fica para o replica-backend.
@@ -89,7 +89,7 @@ export default function PrintBudget({ params }: { params: Promise<{ id: string }
                     <tr key={i.id} className="border-b border-border align-top">
                       <td className="py-1.5 pr-2">{(i.hofRegions ?? []).map(hofRegionLabel).join(", ")}</td>
                       <td className="py-1.5 pr-2">{i.procedureName}{i.dentistName && <span className="block text-xs text-ink-muted">{i.dentistName}</span>}</td>
-                      <td className="py-1.5 text-right tabular-nums">{productText(i) || "—"}</td>
+                      <td className="py-1.5 text-right tabular-nums">{(TOXIN_TOOLS && doseSummary(i.hofMarks)) || productText(i) || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
