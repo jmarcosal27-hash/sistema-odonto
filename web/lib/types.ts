@@ -573,6 +573,8 @@ export interface Db {
   /** Tabela odontograms ausente no banco (migration pendente): a tela desabilita o salvamento. */
   odontogramsUnavailable?: boolean;
   anamnesisTemplates: AnamnesisTemplate[];
+  postopTemplates: PostopTemplate[];
+  postopRecords: PostopRecord[];
   anamnesisRecords: AnamnesisRecord[];
   medications: Medication[];
   prescriptions: Prescription[];
