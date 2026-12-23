@@ -16,12 +16,12 @@ import type {
   PlanItem, Procedure, Profile, RecallState, RecallStatus, Treatment, TreatmentPlan, WaitlistEntry,
   CashMethod, CashMovement, CashReceiptMeta, CashDay, CommissionRule, CommissionPayout, CommissionPayoutItem,
   Opportunity, OpportunityEvent, SalesStage, Laboratory, ProsthesisEvent, ProsthesisJob, Professional, Room, TimeBlock, AppointmentProcedure,
-  PostopBlock, PostopRecord, PostopTemplate,
+  PostopRecord, PostopTemplate,
 } from "./types";
 import { MAX_COMMENT } from "./types";
 import { BILLING_ENABLED } from "./billing";
-import { makeStamp, reviewAfterSave, sameContent } from "./review";
-import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, type RecordInput, type TemplateInput } from "./postop-checks";
+import { ANAMNESE_V2_KEY, makeStamp, sameContent } from "./review";
+import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, sanitizeBlocks, type RecordInput, type TemplateInput } from "./postop-checks";
 import { POSOP_MODELOS } from "./content/posop-modelos";
 import { ANAMNESE_PADRAO_V2 } from "./content/anamnese-padrao";
 import { normalizeQuestionText } from "./anamnesis-model";
@@ -355,17 +355,18 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
     odontogramsUnavailable: odoMissing,
     postopTemplates: (postopT as Row[]).map((r): PostopTemplate => ({
       id: r.id as string, key: s(r.key), name: r.name as string, area: (r.area as string) ?? "", intro: (r.intro as string) ?? "",
-      blocks: (r.blocks as PostopBlock[]) ?? [], reviewedBy: s(r.reviewed_by), reviewedAt: s(r.reviewed_at), createdAt: r.created_at as string,
+      blocks: sanitizeBlocks(r.blocks), reviewedBy: s(r.reviewed_by), reviewedAt: s(r.reviewed_at), createdAt: r.created_at as string,
     })),
     postopRecords: (postopR as Row[]).map((r): PostopRecord => ({
       id: r.id as string, patientId: r.patient_id as string, templateId: s(r.template_id), templateName: (r.template_name as string) ?? "",
       procedureLabel: (r.procedure_label as string) ?? "", teeth: (r.teeth as number[]) ?? [], arches: (r.arches as PostopRecord["arches"]) ?? [],
-      intro: (r.intro as string) ?? "", blocks: (r.blocks as PostopBlock[]) ?? [], medication: s(r.medication), returnOn: s(r.return_on),
+      intro: (r.intro as string) ?? "", blocks: sanitizeBlocks(r.blocks), medication: s(r.medication), returnOn: s(r.return_on),
       returnTime: s(r.return_time)?.slice(0, 5), appointmentId: s(r.appointment_id), note: s(r.note), issuedOn: r.issued_on as string,
-      deliveredAt: s(r.delivered_at), professionalName: s(r.professional_name), createdAt: r.created_at as string,
+      deliveredAt: s(r.delivered_at), professionalName: s(r.professional_name),
+      templateReviewedBy: s(r.template_reviewed_by), templateReviewedAt: s(r.template_reviewed_at), createdAt: r.created_at as string,
     })),
     anamnesisTemplates: (anaTemplates as Row[]).map((r): AnamnesisTemplate => ({
-      id: r.id as string, name: r.name as string, questions: r.questions as AnamnesisQuestion[], createdAt: r.created_at as string,
+      id: r.id as string, key: s(r.key), name: r.name as string, questions: r.questions as AnamnesisQuestion[], createdAt: r.created_at as string,
       reviewedBy: s(r.reviewed_by), reviewedAt: s(r.reviewed_at),
     })),
     anamnesisRecords: (anaRecords as Row[]).map((r): AnamnesisRecord => ({
@@ -467,6 +468,12 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
   };
   const MIGRATION_MSG = "Este recurso ainda não está disponível na sua conta (atualização do banco pendente). Fale com o suporte.";
   const missingSchema = (e: { code?: string; raw?: string; message?: string }) => isMissingTable(e) || e.code === "PGRST204" || e.code === "42703" || /column .* does not exist|could not find the .* column/i.test(e.raw ?? e.message ?? "");
+  /** Como q(), mas coluna/tabela que falta (migration de orientações pendente) vira a mensagem padrão de atualização pendente. */
+  const pq = async <T,>(p: PromiseLike<{ data: T; error: { message: string; code?: string } | null }>): Promise<T> => {
+    const { data, error } = await p;
+    if (error) throw missingSchema(error) ? new Error(MIGRATION_MSG) : friendly(error);
+    return data;
+  };
   const ev = (patientId: string, kind: PatientEvent["kind"], label: string) => {
     const { sb, session } = ctx();
     return q(sb.from("patient_events").insert({ clinic_id: session.clinicId, patient_id: patientId, kind, label }));
@@ -1093,12 +1100,11 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         const questions = t.questions.filter((x) => x.text.trim()).map((x) => ({ ...x, text: x.text.trim() }));
         if (!questions.length) throw new Error("Adicione pelo menos uma pergunta.");
         if (t.id) {
-          // Colunas de revisão só entram quando há o que mudar (limpar um carimbo existente): sem a migration o app segue salvando.
+          // Mudou o conteúdo (ou não sabemos o que havia antes): manda o carimbo nulo SEMPRE, sem depender do cache. O gatilho do banco zera de qualquer jeito.
+          // Sem mudança: não manda as colunas de revisão (o selo fica como está).
           const before = db.anamnesisTemplates.find((x) => x.id === t.id);
           const changed = !before || !sameContent({ name: before.name, questions: before.questions }, { name, questions });
-          const keep = reviewAfterSave(before, changed);
-          const clears = !!(before?.reviewedBy || before?.reviewedAt) && !keep.reviewedBy;
-          await q(sb.from("anamnesis_templates").update({ name, questions, ...(clears ? { reviewed_by: null, reviewed_at: null } : {}) }).eq("id", t.id));
+          await pq(sb.from("anamnesis_templates").update({ name, questions, ...(changed ? { reviewed_by: null, reviewed_at: null } : {}) }).eq("id", t.id));
         } else await q(sb.from("anamnesis_templates").insert({ clinic_id: session.clinicId, name, questions }));
       }),
       approveTemplate: (id: string, reviewer: string) => run(async () => {
@@ -1110,15 +1116,25 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
       }),
       /** Instala o "Anamnese padrão" (v2) sem revisão; se já existe modelo com esse nome, devolve o id dele. */
       installV2: () => run(async () => {
-        guardWrite();
+        guardWrite(); onlyClinical();
         const { sb, session } = ctx();
-        const key = normalizeQuestionText(ANAMNESE_PADRAO_V2.name);
-        const found = await q(sb.from("anamnesis_templates").select("id,name").eq("clinic_id", session.clinicId)) as Row[];
-        const same = found.find((x) => normalizeQuestionText(String(x.name)) === key);
-        if (same) return same.id as string;
+        const nameKey = normalizeQuestionText(ANAMNESE_PADRAO_V2.name);
+        // Procura no banco (não no cache): primeiro pela chave estável, depois, em modelo antigo sem chave, pelo nome.
+        const find = async () => {
+          const found = await pq(sb.from("anamnesis_templates").select("id,name,key").eq("clinic_id", session.clinicId)) as Row[];
+          const hit = found.find((x) => x.key === ANAMNESE_V2_KEY) ?? found.find((x) => normalizeQuestionText(String(x.name)) === nameKey);
+          return hit ? (hit.id as string) : undefined;
+        };
+        const have = await find();
+        if (have) return have;
         const questions = ANAMNESE_PADRAO_V2.questions.map((x) => ({ ...x, id: uid() }));
-        const rows = await q(sb.from("anamnesis_templates").insert({ clinic_id: session.clinicId, name: ANAMNESE_PADRAO_V2.name, questions }).select("id")) as Row[];
-        return rows[0].id as string;
+        const res = await sb.from("anamnesis_templates").insert({ clinic_id: session.clinicId, key: ANAMNESE_V2_KEY, name: ANAMNESE_PADRAO_V2.name, questions }).select("id");
+        if (res.error) {
+          // Outra aba/pessoa instalou ao mesmo tempo (índice único clinic_id+key): é sucesso, devolve o que já existe.
+          if (res.error.code === "23505") { const again = await find(); if (again) return again; }
+          throw missingSchema(res.error) ? new Error(MIGRATION_MSG) : friendly(res.error);
+        }
+        return (res.data as Row[])[0].id as string;
       }),
       removeTemplate: (id: string) => run(async () => { await q(ctx().sb.from("anamnesis_templates").delete().eq("id", id)); }),
       /** Cria ou atualiza um rascunho; `complete` conclui (o banco trava a ficha e só dono/dentista concluem). */
@@ -1143,9 +1159,21 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         guardWrite(); onlyClinical();
         const { sb, session } = ctx();
         // Lê as chaves direto do banco (o cache pode estar velho); o índice único (clinic_id, key) cobre corrida entre abas.
-        const have = new Set(((await q(sb.from("postop_templates").select("key").eq("clinic_id", session.clinicId).not("key", "is", null))) as Row[]).map((r) => r.key as string));
-        const rows = POSOP_MODELOS.filter((m) => !have.has(m.key!)).map((m) => ({ clinic_id: session.clinicId, key: m.key, name: m.name, area: m.area, intro: m.intro, blocks: m.blocks }));
-        if (rows.length) await q(sb.from("postop_templates").insert(rows));
+        const missing = async () => {
+          const have = new Set(((await pq(sb.from("postop_templates").select("key").eq("clinic_id", session.clinicId).not("key", "is", null))) as Row[]).map((r) => r.key as string));
+          return POSOP_MODELOS.filter((m) => !have.has(m.key!)).map((m) => ({ clinic_id: session.clinicId, key: m.key, name: m.name, area: m.area, intro: m.intro, blocks: m.blocks }));
+        };
+        let rows = await missing();
+        if (!rows.length) return 0;
+        let res = await sb.from("postop_templates").insert(rows);
+        if (res.error?.code === "23505") {
+          // Corrida com outra aba: 23505 não é erro. Recarrega as chaves e tenta só o que ainda falta; se perder de novo, outro já instalou (0 novos).
+          rows = await missing();
+          if (!rows.length) return 0;
+          res = await sb.from("postop_templates").insert(rows);
+          if (res.error?.code === "23505") return 0;
+        }
+        if (res.error) throw missingSchema(res.error) ? new Error(MIGRATION_MSG) : friendly(res.error);
         return rows.length;
       }),
       saveTemplate: (t: TemplateInput) => run(async () => {
@@ -1153,25 +1181,26 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         const { sb, session, db } = ctx();
         const clean = checkPostopTemplate(t, uid);
         if (t.id) {
+          // Mudou o conteúdo (ou não há cópia local para comparar): carimbo nulo sempre. O gatilho do banco zera de qualquer jeito (defesa em profundidade).
           const before = db.postopTemplates.find((x) => x.id === t.id);
           const changed = !before || !sameContent({ name: before.name, area: before.area, intro: before.intro, blocks: before.blocks }, clean);
-          const clears = !!(before?.reviewedBy || before?.reviewedAt) && !reviewAfterSave(before, changed).reviewedBy;
-          const rows = await q(sb.from("postop_templates").update({ ...clean, ...(clears ? { reviewed_by: null, reviewed_at: null } : {}) }).eq("id", t.id).select("id")) as Row[];
+          const rows = await pq(sb.from("postop_templates").update({ ...clean, ...(changed ? { reviewed_by: null, reviewed_at: null } : {}) }).eq("id", t.id).select("id")) as Row[];
           if (!rows.length) throw new Error(NO_ROWS);
           return t.id;
         }
-        const rows = await q(sb.from("postop_templates").insert({ clinic_id: session.clinicId, ...(t.key ? { key: t.key } : {}), ...clean }).select("id")) as Row[];
+        const rows = await pq(sb.from("postop_templates").insert({ clinic_id: session.clinicId, ...(t.key ? { key: t.key } : {}), ...clean }).select("id")) as Row[];
         return rows[0].id as string;
       }),
       approveTemplate: (id: string, reviewer: string) => run(async () => {
         guardWrite(); onlyClinical();
         const stamp = makeStamp(reviewer, new Date().toISOString());
-        const rows = await q(ctx().sb.from("postop_templates").update({ reviewed_by: stamp.reviewedBy, reviewed_at: stamp.reviewedAt }).eq("id", id).select("id")) as Row[];
+        // reviewed_at e reviewed_by_user são do servidor (gatilho); aqui só vai o nome digitado.
+        const rows = await pq(ctx().sb.from("postop_templates").update({ reviewed_by: stamp.reviewedBy, reviewed_at: stamp.reviewedAt }).eq("id", id).select("id")) as Row[];
         if (!rows.length) throw new Error(NO_ROWS);
       }),
       deleteTemplate: (id: string) => run(async () => {
         guardWrite(); onlyClinical();
-        const rows = await q(ctx().sb.from("postop_templates").delete().eq("id", id).select("id")) as Row[];
+        const rows = await pq(ctx().sb.from("postop_templates").delete().eq("id", id).select("id")) as Row[];
         if (!rows.length) throw new Error(NO_ROWS);
       }),
       /** Upsert de RASCUNHO. O banco também recusa alterar documento entregue. */
@@ -1186,23 +1215,24 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         };
         if (r.id) {
           if (db.postopRecords.find((x) => x.id === r.id)?.deliveredAt) throw new Error(ERR_DELIVERED_EDIT);
-          const rows = await q(sb.from("postop_records").update(row).eq("id", r.id).eq("patient_id", clean.patientId).is("delivered_at", null).select("id")) as Row[];
+          const rows = await pq(sb.from("postop_records").update(row).eq("id", r.id).eq("patient_id", clean.patientId).is("delivered_at", null).select("id")) as Row[];
           if (!rows.length) throw new Error("Orientação não encontrada ou já entregue ao paciente.");
           return r.id;
         }
-        const rows = await q(sb.from("postop_records").insert({ ...row, clinic_id: session.clinicId, patient_id: clean.patientId }).select("id")) as Row[];
+        const rows = await pq(sb.from("postop_records").insert({ ...row, clinic_id: session.clinicId, patient_id: clean.patientId }).select("id")) as Row[];
         return rows[0].id as string;
       }),
       deliverRecord: (id: string) => run(async () => {
         guardWrite(); onlyClinical();
         if (ctx().db.postopRecords.find((x) => x.id === id)?.deliveredAt) throw new Error(ERR_DELIVERED_EDIT);
-        const rows = await q(ctx().sb.from("postop_records").update({ delivered_at: new Date().toISOString() }).eq("id", id).is("delivered_at", null).select("id")) as Row[];
+        // delivered_at/delivered_by e o selo do modelo são gravados pelo guard do banco (aqui vai só o gatilho da transição).
+        const rows = await pq(ctx().sb.from("postop_records").update({ delivered_at: new Date().toISOString() }).eq("id", id).is("delivered_at", null).select("id")) as Row[];
         if (!rows.length) throw new Error("Orientação não encontrada ou já entregue ao paciente.");
       }),
       deleteRecord: (id: string) => run(async () => {
         guardWrite(); onlyClinical();
         if (ctx().db.postopRecords.find((x) => x.id === id)?.deliveredAt) throw new Error(ERR_DELIVERED_DELETE);
-        const rows = await q(ctx().sb.from("postop_records").delete().eq("id", id).select("id")) as Row[];
+        const rows = await pq(ctx().sb.from("postop_records").delete().eq("id", id).select("id")) as Row[];
         if (!rows.length) throw new Error(NO_ROWS);
       }),
     },

@@ -10,7 +10,7 @@ import { describeTarget, returnSummary, toWhatsappText } from "@/lib/postop";
 import type { Db, PostopRecord } from "@/lib/types";
 import { Badge, Button, Card, Modal } from "./ui";
 import { useToast } from "./toast";
-import { MedicationBox, PostopBlocks, isUnreviewed } from "./postop-doc";
+import { MedicationBox, PostopBlocks, reviewInfo } from "./postop-doc";
 import { PostopWizard } from "./postop-new";
 import { PostopModels } from "./postop-models";
 
@@ -26,14 +26,18 @@ export function Postop({ db, patientId }: { db: Db; patientId: string }) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const view = viewing ? db.postopRecords.find((r) => r.id === viewing) : undefined;
 
+  const [duplicating, setDuplicating] = useState(false);
   const duplicate = (r: PostopRecord) => {
+    if (duplicating) return; // trava duplo clique: sem isso saem duas cópias
+    setDuplicating(true);
     const tpl = r.templateId ? db.postopTemplates.find((t) => t.id === r.templateId) : undefined;
-    const copy: PostopRecord = { ...r, id: "", issuedOn: todayISO(), deliveredAt: undefined, createdAt: new Date().toISOString(), templateId: tpl?.id, appointmentId: undefined };
+    // A cópia é um documento NOVO: não herda medicação nem retorno (são dados daquele atendimento) nem o selo do documento antigo.
+    const copy: PostopRecord = { ...r, id: "", issuedOn: todayISO(), deliveredAt: undefined, templateReviewedBy: undefined, templateReviewedAt: undefined, medication: undefined, returnOn: undefined, returnTime: undefined, createdAt: new Date().toISOString(), templateId: tpl?.id, appointmentId: undefined };
     api.postop.saveRecord({ ...copy, id: undefined }).then((id) => {
-      toast("Cópia criada como rascunho.");
+      toast("Cópia criada como rascunho. Confira a medicação e o retorno.");
       setViewing(null);
       setWizard({ draft: { ...copy, id } });
-    }, (e) => toast(e.message, "error"));
+    }, (e) => toast(e.message, "error")).finally(() => setDuplicating(false));
   };
 
   return (
@@ -61,7 +65,7 @@ export function Postop({ db, patientId }: { db: Db; patientId: string }) {
                   </span>
                   <span className="flex flex-wrap items-center gap-1">
                     <Button size="sm" variant="ghost" aria-label={`${r.deliveredAt ? "Abrir" : "Continuar"} orientação ${r.procedureLabel} de ${dateBR(r.issuedOn)}`} onClick={() => (r.deliveredAt ? setViewing(r.id) : setWizard({ draft: r }))}>{r.deliveredAt ? "Abrir" : "Continuar"}</Button>
-                    <Button size="sm" variant="ghost" disabled={readOnly} aria-label={`Duplicar orientação ${r.procedureLabel} como nova`} onClick={() => duplicate(r)}>Duplicar</Button>
+                    <Button size="sm" variant="ghost" disabled={readOnly || duplicating} aria-label={`Duplicar orientação ${r.procedureLabel} como nova`} onClick={() => duplicate(r)}>Duplicar</Button>
                     {!r.deliveredAt && <Button size="sm" variant="ghost" disabled={readOnly} aria-label={`Apagar rascunho ${r.procedureLabel}`} onClick={() => removeWithUndo(r.id, "Rascunho apagado.", () => api.postop.deleteRecord(r.id), toast)}>Apagar</Button>}
                   </span>
                 </div>
@@ -75,7 +79,7 @@ export function Postop({ db, patientId }: { db: Db; patientId: string }) {
       )}
       {wizard && <PostopWizard db={db} patientId={patientId} draft={wizard.draft} onClose={() => setWizard(null)} onManageModels={() => setModels(true)}
         onDelivered={(id) => { setWizard(null); setViewing(id); }} />}
-      {view && <PostopView db={db} record={view} onClose={() => setViewing(null)} onDuplicate={() => duplicate(view)} readOnly={readOnly} />}
+      {view && <PostopView db={db} record={view} onClose={() => setViewing(null)} onDuplicate={() => duplicate(view)} readOnly={readOnly || duplicating} />}
       {models && <PostopModels db={db} readOnly={readOnly} onClose={() => setModels(false)} />}
     </Card>
   );
@@ -94,6 +98,7 @@ function PostopView({ db, record, onClose, onDuplicate, readOnly }: { db: Db; re
     catch { toast("Não deu para copiar. Selecione o texto abaixo e copie.", "error"); }
   };
   const where = describeTarget(record.teeth, record.arches);
+  const review = reviewInfo(db, record);
   return (
     <Modal open onClose={onClose} wide title={record.procedureLabel} subtitle={`${patient?.fullName ?? ""} · ${dateBR(record.issuedOn)}`}
       footer={<><Button variant="secondary" disabled={readOnly} onClick={onDuplicate}>Duplicar como nova</Button><Button variant="secondary" onClick={onClose}>Fechar</Button></>}>
@@ -106,7 +111,9 @@ function PostopView({ db, record, onClose, onDuplicate, readOnly }: { db: Db; re
         </div>
         {!canWa && <p className="text-sm text-ink-muted">Abrir no WhatsApp indisponível: {why} Você ainda pode copiar o texto.</p>}
         {wa.truncated && <p role="alert" className="rounded-md border border-warning bg-warning-soft p-2 text-sm font-semibold">O texto do WhatsApp ficou grande e foi encurtado: algumas orientações finais ficaram de fora. Entregue o PDF completo também.</p>}
-        {isUnreviewed(db, record) && <p><Badge tone="warning">Modelo não revisado</Badge></p>}
+        {review.unreviewed
+          ? <p><Badge tone="warning">Modelo não revisado</Badge></p>
+          : <p className="text-sm text-ink-muted">Modelo revisado por {review.by} em {dateBR((review.at ?? "").slice(0, 10))} (na data da entrega).</p>}
         {where && <p className="text-sm"><span className="font-semibold">Local:</span> {where}</p>}
         {record.intro.trim() && <p className="whitespace-pre-wrap break-words text-sm">{record.intro}</p>}
         <PostopBlocks blocks={record.blocks} />

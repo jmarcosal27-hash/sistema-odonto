@@ -6,6 +6,7 @@ import { api, isReadOnly } from "@/lib/store";
 import { dateBR, todayISO } from "@/lib/format";
 import { POSOP_TARGET } from "@/lib/content/posop-modelos";
 import { addDays, isValidTooth, describeTarget, editBlockText, instantiateFromTemplate, removeBlock, returnSummary, validateForDelivery, type PostopTarget } from "@/lib/postop";
+import { isReviewed } from "@/lib/review";
 import { MAX_MEDICATION, MAX_NOTE, MAX_PROCEDURE_LABEL } from "@/lib/postop-checks";
 import type { Db, PostopRecord, PostopTemplate } from "@/lib/types";
 import { Badge, Button, ErrorNote, Field, Input, Modal, Segmented, Textarea, Toggle } from "./ui";
@@ -138,11 +139,14 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
     } catch (e) { setScheduleError(e instanceof Error ? e.message.replace(/\s*Marque "Forçar encaixe".*$/, "") : "Não deu para marcar na agenda."); return false; }
   };
 
+  // Ordem de propósito: SALVA o documento primeiro e só depois cria o agendamento de retorno. Se o salvamento falhar, nada foi agendado;
+  // se o agendamento falhar, o rascunho já está salvo, o erro aparece na prévia e a pessoa escolhe "Salvar sem agendar" ou outro horário
+  // (o horário já agendado fica lembrado em scheduledKey, então tentar de novo não duplica).
   const persist = async (): Promise<string | null> => {
     if (!full) return null;
-    if (!(await ensureSchedule())) return null;
     const id = await api.postop.saveRecord({ ...full, id: savedId });
     setSavedId(id);
+    if (!(await ensureSchedule())) return null;
     return id;
   };
 
@@ -207,7 +211,7 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
                   {list.map((t) => (
                     <li key={t.id}>
                       <button type="button" onClick={() => pick(t)} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-md border border-border-strong bg-surface-100 px-3 py-2 text-left text-sm font-semibold hover:bg-surface-300">
-                        <span>{t.name}</span>{t.reviewedAt ? null : <Badge tone="warning">Modelo não revisado</Badge>}
+                        <span>{t.name}</span>{isReviewed(t) ? null : <Badge tone="warning">Modelo não revisado</Badge>}
                       </button>
                     </li>
                   ))}
@@ -221,7 +225,7 @@ export function PostopWizard({ db, patientId, draft, onClose, onDelivered, onMan
 
       {step === "onde" && template && (
         <div className="space-y-4">
-          <p className="text-sm"><span className="font-semibold">Modelo:</span> {template.name} {template.reviewedAt ? null : <Badge tone="warning">Modelo não revisado</Badge>}</p>
+          <p className="text-sm"><span className="font-semibold">Modelo:</span> {template.name} {isReviewed(template) ? null : <Badge tone="warning">Modelo não revisado</Badge>}</p>
           <Field label="Procedimento (aparece no documento)">{(id) => <Input id={id} value={label} maxLength={MAX_PROCEDURE_LABEL} onChange={(e) => setLabel(e.target.value)} />}</Field>
           {kind === "custom" && <Segmented label="Onde foi o procedimento" value={customTarget} onChange={setCustomTarget} options={[{ value: "none", label: "Não se aplica" }, { value: "tooth", label: "Dente" }, { value: "arch", label: "Arcada" }]} />}
           {target === "tooth" && <ToothPicker value={teeth} onChange={setTeeth} />}

@@ -1,15 +1,21 @@
 -- Orientações de pós-operatório (modelos + documentos entregues ao paciente) e revisão dos modelos de anamnese. Idempotente. Não remove dados.
--- NÃO FOI APLICADA em nenhum projeto: revise antes de rodar. Depende de clinics, patients, appointments, anamnesis_templates e das funções is_member/has_role/can_write.
+-- NÃO FOI APLICADA em produção (só em banco de teste descartável): revise antes de rodar. Depende de clinics, patients, appointments, anamnesis_templates e das funções is_member/has_role/can_write.
 -- ATENÇÃO: o sistema nunca sugere medicamento nem dose. O campo "medication" é texto transcrito pelo profissional em cada documento.
 
 -- (a) Revisão profissional dos modelos de anamnese (quem revisou e quando). Nulo = ainda não revisado.
+-- O carimbo é protegido por gatilho (seção f): só dono/dentista carimba, a data é do servidor e o usuário fica registrado.
 alter table anamnesis_templates add column if not exists reviewed_by text;
 alter table anamnesis_templates add column if not exists reviewed_at timestamptz;
+alter table anamnesis_templates add column if not exists reviewed_by_user uuid; -- auth.uid() de quem carimbou (rastro; sem FK para não travar a exclusão de usuário)
+alter table anamnesis_templates add column if not exists updated_by uuid;       -- auth.uid() da última edição de conteúdo
+alter table anamnesis_templates add column if not exists updated_at timestamptz not null default now();
+alter table anamnesis_templates add column if not exists key text;              -- chave estável de modelo da casa (ex. 'padrao_v2'); nulo = modelo próprio
+create unique index if not exists anamnesis_templates_clinic_key_uq on anamnesis_templates (clinic_id, key) where key is not null;
 
 -- Dentes FDI válidos: permanentes 11-18, 21-28, 31-38, 41-48; decíduos 51-55, 61-65, 71-75, 81-85. Sem elementos nulos, no máximo 52 dentes.
 -- Imutável e sem acesso a tabelas, por isso pode ser usada em CHECK.
 create or replace function postop_valid_teeth(t integer[]) returns boolean
-language sql immutable as $$
+language sql immutable set search_path = public, pg_temp as $$
   select t is not null
     and cardinality(t) <= 52
     and not exists (
@@ -17,6 +23,29 @@ language sql immutable as $$
       where x is null
         or not ((x / 10 between 1 and 4 and x % 10 between 1 and 8) or (x / 10 between 5 and 8 and x % 10 between 1 and 5))
     )
+$$;
+
+-- Blocos de orientação: array de até 40 itens; cada item é objeto com id (texto 1-64), period e kind nos valores de lib/types.ts
+-- (PostopPeriod / PostopBlockKind) e text (texto 1-400 letras, não só espaços). CASE evita medir algo que não é array.
+create or replace function postop_valid_blocks(b jsonb) returns boolean
+language sql immutable set search_path = public, pg_temp as $$
+  select case
+    when b is null or jsonb_typeof(b) <> 'array' then false
+    when jsonb_array_length(b) > 40 or octet_length(b::text) > 60000 then false
+    else not exists (
+      select 1 from jsonb_array_elements(b) as e(x)
+      where jsonb_typeof(e.x) <> 'object'
+        or jsonb_typeof(e.x -> 'id') is distinct from 'string'
+        or char_length(e.x ->> 'id') not between 1 and 64
+        or jsonb_typeof(e.x -> 'period') is distinct from 'string'
+        or (e.x ->> 'period') not in ('primeiras_24h', 'dias_2_3', 'dias_4_7', 'depois')
+        or jsonb_typeof(e.x -> 'kind') is distinct from 'string'
+        or (e.x ->> 'kind') not in ('fazer', 'evitar', 'procurar', 'informacao')
+        or jsonb_typeof(e.x -> 'text') is distinct from 'string'
+        or char_length(e.x ->> 'text') not between 1 and 400
+        or btrim(e.x ->> 'text') = ''
+    )
+  end
 $$;
 
 -- (b) Modelos de orientação. Os da casa têm "key" estável; os próprios da clínica têm key nula.
@@ -33,8 +62,15 @@ create table if not exists postop_templates (
   ),
   reviewed_by text check (reviewed_by is null or char_length(reviewed_by) <= 120),
   reviewed_at timestamptz,
+  reviewed_by_user uuid, -- auth.uid() de quem carimbou (preenchido pelo gatilho)
+  updated_by uuid,       -- auth.uid() da última edição de conteúdo (gatilho)
+  updated_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
+-- Para bancos que já tinham a versão anterior desta tabela.
+alter table postop_templates add column if not exists reviewed_by_user uuid;
+alter table postop_templates add column if not exists updated_by uuid;
+alter table postop_templates add column if not exists updated_at timestamptz not null default now();
 create unique index if not exists postop_templates_clinic_key_uq on postop_templates (clinic_id, key) where key is not null;
 create index if not exists postop_templates_clinic_idx on postop_templates (clinic_id);
 
@@ -58,10 +94,40 @@ create table if not exists postop_records (
   appointment_id uuid references appointments(id) on delete set null,
   note text check (note is null or char_length(note) <= 1000),
   issued_on date not null,
-  delivered_at timestamptz, -- preenchido = entregue = imutável
+  delivered_at timestamptz, -- preenchido = entregue = imutável (sempre now() do servidor, definido pelo guard)
   professional_name text check (professional_name is null or char_length(professional_name) <= 120),
+  created_by uuid default auth.uid(), -- quem criou o rascunho (guard impede troca)
+  delivered_by uuid,                  -- quem entregou (guard: auth.uid() na entrega)
+  -- Selo de revisão do modelo NO MOMENTO da entrega (cópia): apagar ou editar o modelo depois não muda o que foi entregue.
+  template_reviewed_by text check (template_reviewed_by is null or char_length(template_reviewed_by) <= 120),
+  template_reviewed_at timestamptz,
+  updated_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
+alter table postop_records add column if not exists created_by uuid default auth.uid();
+alter table postop_records add column if not exists delivered_by uuid;
+alter table postop_records add column if not exists template_reviewed_by text;
+alter table postop_records add column if not exists template_reviewed_at timestamptz;
+alter table postop_records add column if not exists updated_at timestamptz not null default now();
+
+-- Restrições novas (nomeadas, criadas só se faltarem): blocos bem formados nas duas tabelas e carimbo sempre completo ou ausente.
+do $$
+declare c record;
+begin
+  for c in select * from (values
+    ('postop_templates', 'postop_templates_blocks_ck', 'postop_valid_blocks(blocks)'),
+    ('postop_records', 'postop_records_blocks_ck', 'postop_valid_blocks(blocks)'),
+    ('postop_templates', 'postop_templates_review_ck', '(reviewed_by is null) = (reviewed_at is null)'),
+    ('anamnesis_templates', 'anamnesis_templates_review_ck', '(reviewed_by is null) = (reviewed_at is null)'),
+    ('anamnesis_templates', 'anamnesis_templates_reviewed_by_len_ck', 'reviewed_by is null or char_length(reviewed_by) <= 120'),
+    ('anamnesis_templates', 'anamnesis_templates_key_len_ck', 'key is null or char_length(key) between 1 and 60'),
+    ('postop_records', 'postop_records_snapshot_ck', '(template_reviewed_by is null) = (template_reviewed_at is null) and (template_reviewed_at is null or delivered_at is not null)')
+  ) as v(tbl, cname, expr) loop
+    if not exists (select 1 from pg_constraint where conname = c.cname and conrelid = ('public.' || c.tbl)::regclass) then
+      execute format('alter table %I add constraint %I check (%s)', c.tbl, c.cname, c.expr);
+    end if;
+  end loop;
+end $$;
 create index if not exists postop_records_clinic_patient_idx on postop_records (clinic_id, patient_id, issued_on desc);
 create index if not exists postop_records_patient_idx on postop_records (patient_id);
 create index if not exists postop_records_template_idx on postop_records (template_id) where template_id is not null;
@@ -104,10 +170,15 @@ begin
   end if;
 end $$;
 
--- (e) Guard do documento: integridade entre clínicas + imutabilidade depois de entregue.
+-- (e) Guard do documento: integridade entre clínicas, regras de entrega e imutabilidade depois de entregue.
+-- Na transição para entregue (UPDATE ou INSERT já entregue; ambos passam pelas mesmas regras):
+--   exige ao menos 1 bloco, procedimento preenchido e retorno não anterior à data da orientação;
+--   delivered_at := now() (o cliente não escolhe a data) e delivered_by := auth.uid();
+--   grava o selo de revisão do modelo vigente (template_reviewed_by/at) como cópia: se o modelo for apagado ou editado depois, o selo entregue não muda.
+-- Fora da entrega, os campos de selo/autoria enviados pelo cliente são descartados.
 create or replace function postop_records_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare n postop_records%rowtype;
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare n postop_records%rowtype; delivering boolean; rb text; ra timestamptz;
 begin
   if tg_op = 'DELETE' then
     -- Entregue não se apaga (correção = novo registro). Exceção: remoção em cascata (paciente/clínica excluídos), que roda em gatilho aninhado.
@@ -128,10 +199,17 @@ begin
       end if;
       raise exception 'Orientação já entregue ao paciente não pode ser alterada: crie uma nova.' using errcode = 'P0001';
     end if;
-    -- Rascunho: identidade fixa. Pode preencher delivered_at (uma vez; depois disso vale o bloco acima).
+    -- Rascunho: identidade e autoria fixas.
     if new.clinic_id <> old.clinic_id or new.patient_id <> old.patient_id then
       raise exception 'Clínica e paciente da orientação não podem ser trocados.' using errcode = 'P0001';
     end if;
+    new.created_by := old.created_by;
+    new.created_at := old.created_at;
+    new.updated_at := now();
+  else
+    -- INSERT: o autor é quem está logado (superusuário/migração sem auth.uid() mantém o valor informado).
+    new.created_by := coalesce(auth.uid(), new.created_by);
+    new.updated_at := now();
   end if;
 
   -- Vínculos têm de ser da mesma clínica (a RLS não vê isso; o FK sozinho aceitaria outra clínica).
@@ -150,10 +228,111 @@ begin
       raise exception 'Agendamento de outra clínica.' using errcode = 'P0001';
     end if;
   end if;
+
+  delivering := new.delivered_at is not null; -- aqui o antigo nunca está entregue (UPDATE de entregue já saiu acima)
+  if delivering then
+    if jsonb_typeof(new.blocks) <> 'array' or jsonb_array_length(new.blocks) = 0 then
+      raise exception 'Orientação sem itens não pode ser entregue: inclua ao menos uma orientação.' using errcode = 'P0001';
+    end if;
+    if btrim(coalesce(new.procedure_label, '')) = '' then
+      raise exception 'Informe o procedimento antes de entregar a orientação.' using errcode = 'P0001';
+    end if;
+    if new.return_on is not null and new.return_on < new.issued_on then
+      raise exception 'A data do retorno não pode ser anterior à data da orientação.' using errcode = 'P0001';
+    end if;
+    new.delivered_at := now();
+    new.delivered_by := auth.uid();
+    new.template_reviewed_by := null; new.template_reviewed_at := null;
+    if new.template_id is not null then
+      select t.reviewed_by, t.reviewed_at into rb, ra from postop_templates t where t.id = new.template_id;
+      if rb is not null and ra is not null then new.template_reviewed_by := rb; new.template_reviewed_at := ra; end if;
+    end if;
+  else
+    new.delivered_by := null;
+    new.template_reviewed_by := null; new.template_reviewed_at := null;
+  end if;
   return new;
 end $$;
 drop trigger if exists postop_records_guard on postop_records;
 create trigger postop_records_guard before insert or update or delete on postop_records for each row execute function postop_records_guard();
 
+-- (f) Selo de revisão dos modelos (orientações e anamnese). Regras no banco, sem depender do cliente:
+--   * carimbar (reviewed_by/reviewed_at novos ou alterados) exige ser owner/dentist ATIVO da clínica; senão erro;
+--   * reviewed_at é sempre now() do servidor e reviewed_by_user := auth.uid(); reviewed_by é o nome digitado pelo revisor (texto), agora ligado ao usuário;
+--   * mudar o conteúdo (nome/área/abertura/blocos; ou nome/perguntas) sem carimbo novo ZERA o selo (reviewed_by/at/by_user);
+--   * carimbo pela metade no UPDATE (só nome, sem data) é descartado (zera); INSERT com qualquer campo de carimbo vale só para owner/dentist e passa pelas mesmas regras;
+--   * updated_by/updated_at registram a última edição de conteúdo.
+-- AUTO-APROVAÇÃO: NÃO é bloqueada de propósito (clínica de 1 dentista é o caso comum). O rastro fica em reviewed_by_user (quem aprovou)
+-- e updated_by (quem editou por último): quem audita compara os dois. Retirar o selo (zerar) é permitido a quem já pode editar o modelo.
+create or replace function postop_templates_review_guard() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare content_changed boolean; stamp_sent boolean;
+begin
+  new.reviewed_by := nullif(btrim(new.reviewed_by), '');
+  if tg_op = 'INSERT' then
+    stamp_sent := new.reviewed_by is not null or new.reviewed_at is not null or new.reviewed_by_user is not null;
+    content_changed := true;
+  else
+    content_changed := (new.name, new.area, new.intro, new.blocks) is distinct from (old.name, old.area, old.intro, old.blocks);
+    -- gesto de carimbar = mandar uma data de revisão nova/diferente. Data nula = intenção de retirar o selo (zera, abaixo). Nome em branco com data = erro.
+    stamp_sent := new.reviewed_at is not null and (new.reviewed_by, new.reviewed_at) is distinct from (old.reviewed_by, old.reviewed_at);
+  end if;
+
+  if stamp_sent then
+    if not has_role(new.clinic_id, array['owner', 'dentist']) then
+      raise exception 'Só o dono ou um dentista da clínica pode carimbar a revisão do modelo.' using errcode = 'P0001';
+    end if;
+    if new.reviewed_by is null then
+      raise exception 'Informe quem está revisando o modelo.' using errcode = 'P0001';
+    end if;
+    new.reviewed_at := now();
+    new.reviewed_by_user := auth.uid();
+  elsif tg_op = 'INSERT' or content_changed or new.reviewed_by is null or new.reviewed_at is null then
+    new.reviewed_by := null; new.reviewed_at := null; new.reviewed_by_user := null;
+  else
+    new.reviewed_by_user := old.reviewed_by_user; -- carimbo intocado: o rastro não pode ser trocado
+  end if;
+  if content_changed then new.updated_by := auth.uid(); new.updated_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists postop_templates_review_guard on postop_templates;
+create trigger postop_templates_review_guard before insert or update on postop_templates for each row execute function postop_templates_review_guard();
+
+create or replace function anamnesis_templates_review_guard() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare content_changed boolean; stamp_sent boolean;
+begin
+  new.reviewed_by := nullif(btrim(new.reviewed_by), '');
+  if tg_op = 'INSERT' then
+    stamp_sent := new.reviewed_by is not null or new.reviewed_at is not null or new.reviewed_by_user is not null;
+    content_changed := true;
+  else
+    content_changed := (new.name, new.questions) is distinct from (old.name, old.questions);
+    -- gesto de carimbar = mandar uma data de revisão nova/diferente. Data nula = intenção de retirar o selo (zera, abaixo). Nome em branco com data = erro.
+    stamp_sent := new.reviewed_at is not null and (new.reviewed_by, new.reviewed_at) is distinct from (old.reviewed_by, old.reviewed_at);
+  end if;
+
+  if stamp_sent then
+    if not has_role(new.clinic_id, array['owner', 'dentist']) then
+      raise exception 'Só o dono ou um dentista da clínica pode carimbar a revisão do modelo.' using errcode = 'P0001';
+    end if;
+    if new.reviewed_by is null then
+      raise exception 'Informe quem está revisando o modelo.' using errcode = 'P0001';
+    end if;
+    new.reviewed_at := now();
+    new.reviewed_by_user := auth.uid();
+  elsif tg_op = 'INSERT' or content_changed or new.reviewed_by is null or new.reviewed_at is null then
+    new.reviewed_by := null; new.reviewed_at := null; new.reviewed_by_user := null;
+  else
+    new.reviewed_by_user := old.reviewed_by_user;
+  end if;
+  if content_changed then new.updated_by := auth.uid(); new.updated_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists anamnesis_templates_review_guard on anamnesis_templates;
+create trigger anamnesis_templates_review_guard before insert or update on anamnesis_templates for each row execute function anamnesis_templates_review_guard();
+
 -- Funções de gatilho não são para chamar pela API: "revoke ... from public" não tira o EXECUTE do anon/authenticated no Supabase, por isso o revoke explícito.
 revoke execute on function postop_records_guard() from public, anon, authenticated;
+revoke execute on function postop_templates_review_guard() from public, anon, authenticated;
+revoke execute on function anamnesis_templates_review_guard() from public, anon, authenticated;

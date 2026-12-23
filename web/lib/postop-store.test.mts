@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { isReviewed, makeStamp, reviewAfterSave, sameContent } from "./review.ts";
-import { checkPostopRecord, checkPostopTemplate, ERR_DELIVERED_EDIT } from "./postop-checks.ts";
+import { ANAMNESE_V2_KEY, isReviewed, makeStamp, recordReviewState, reviewAfterSave, sameContent } from "./review.ts";
+import { checkPostopRecord, checkPostopTemplate, deliveryError, sanitizeBlocks, ERR_DELIVERED_EDIT } from "./postop-checks.ts";
+import { POSOP_MODELOS } from "./content/posop-modelos.ts";
 import type { PostopBlock } from "./types.ts";
 
 let n = 0;
@@ -44,4 +45,34 @@ assert.throws(() => checkPostopRecord({ ...base, issuedOn: "2026-02-31" }, id), 
 assert.throws(() => checkPostopRecord({ ...base, returnOn: "2026-12-30", returnTime: "25:00" }, id), /Horário/);
 assert.equal(checkPostopRecord({ ...base, medication: "  " }, id).medication, undefined);
 assert.match(ERR_DELIVERED_EDIT, /já entregue.*alterada: crie uma nova\.$/);
+
+// selo no documento entregue: vale o snapshot, nunca o modelo atual
+const tplRev = { reviewedBy: "Dra. Ana", reviewedAt: "2026-12-01T10:00:00Z" };
+assert.equal(recordReviewState({ deliveredAt: "2026-12-02" }, tplRev).unreviewed, true); // entregue sem snapshot: modelo revisado DEPOIS não vale
+assert.equal(recordReviewState({ deliveredAt: "2026-12-02", templateReviewedBy: "Dr. Bo", templateReviewedAt: "2026-12-01" }, undefined).unreviewed, false);
+assert.equal(recordReviewState({ deliveredAt: "2026-12-02", templateReviewedBy: "Dr. Bo", templateReviewedAt: "2026-12-01" }, {}).by, "Dr. Bo"); // modelo apagado/editado depois: snapshot permanece
+assert.equal(recordReviewState({}, tplRev).unreviewed, false); // rascunho usa o modelo atual
+assert.equal(recordReviewState({}, {}).unreviewed, true);
+assert.equal(recordReviewState({}, undefined).unreviewed, true); // sem modelo e sem snapshot = não revisado
+assert.equal(ANAMNESE_V2_KEY, "padrao_v2");
+
+// leitura defensiva dos blocos vindos do banco
+const dirty: unknown = [blk("ok"), { id: "x", period: "depois", kind: "fazer" }, { id: "y", period: "depois", kind: "fazer", text: 5 }, null, "s", { id: "z", period: "nunca", kind: "fazer", text: "t" }, { id: "w", period: "depois", kind: "evitar", text: "bom" }];
+assert.deepEqual(sanitizeBlocks(dirty).map((b) => b.text), ["ok", "bom"]);
+assert.deepEqual(sanitizeBlocks({ a: 1 }), []);
+assert.equal(sanitizeBlocks(Array.from({ length: 50 }, () => blk("x"))).length, 40);
+
+// regras de entrega (iguais às do guard do banco)
+const del = { blocks: [blk("a")], procedureLabel: "Extração", issuedOn: "2026-12-10" };
+assert.equal(deliveryError(del), null);
+assert.match(deliveryError({ ...del, blocks: [] })!, /sem itens/);
+assert.match(deliveryError({ ...del, procedureLabel: "  " })!, /procedimento/);
+assert.match(deliveryError({ ...del, returnOn: "2026-12-09" })!, /anterior/);
+assert.equal(deliveryError({ ...del, returnOn: "2026-12-10" }), null);
+
+// os modelos da casa respeitam as mesmas regras do postop_valid_blocks (id 1-64, texto 1-400)
+for (const m of POSOP_MODELOS) {
+  assert.ok(m.blocks.length >= 1 && m.blocks.length <= 40, m.key);
+  for (const b of m.blocks) assert.ok(b.id.length >= 1 && b.id.length <= 64 && b.text.trim().length >= 1 && b.text.length <= 400, `${m.key}:${b.id}`);
+}
 console.log("postop-store.test ok");

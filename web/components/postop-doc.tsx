@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CircleAlert, Info, TriangleAlert, Ban, Check } from "lucide-react";
 import { MAX_BLOCK_TEXT, groupBlocks } from "@/lib/postop";
+import { recordReviewState } from "@/lib/review";
 import type { PostopBlock, PostopBlockKind, PostopRecord } from "@/lib/types";
 import { Button, Textarea, cx } from "./ui";
 
@@ -26,7 +27,7 @@ export function PostopBlocks({ blocks, print, onEdit, onRemove, disabled }: {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const groups = groupBlocks(blocks.filter((b) => b.text.trim()));
+  const groups = groupBlocks(blocks.filter((b) => b && typeof b.text === "string" && b.text.trim()));
   const editable = !!onEdit && !print;
   if (!groups.length) return <p className="text-sm text-ink-muted">Nenhuma orientação neste documento.</p>;
   return (
@@ -92,8 +93,15 @@ export function MedicationBox({ text, print }: { text: string; print?: boolean }
 }
 
 
-/** Modelo de origem existe e ainda não foi revisado pelo dentista responsável. */
-export function isUnreviewed(db: { postopTemplates?: { id: string; reviewedAt?: string }[] }, r: Pick<PostopRecord, "templateId">) {
+type ReviewDb = { postopTemplates?: { id: string; reviewedBy?: string; reviewedAt?: string }[] };
+
+/** Situação de revisão do documento. Entregue: vale o selo copiado na entrega; rascunho: vale o modelo atual (ver recordReviewState). */
+export function reviewInfo(db: ReviewDb, r: Pick<PostopRecord, "templateId" | "deliveredAt" | "templateReviewedBy" | "templateReviewedAt">) {
   const t = r.templateId ? (db.postopTemplates ?? []).find((x) => x.id === r.templateId) : undefined;
-  return !!t && !t.reviewedAt;
+  return recordReviewState(r, t);
+}
+
+/** Documento sem revisão confirmada do modelo (deve levar a marca "não revisado"). */
+export function isUnreviewed(db: ReviewDb, r: Pick<PostopRecord, "templateId" | "deliveredAt" | "templateReviewedBy" | "templateReviewedAt">) {
+  return reviewInfo(db, r).unreviewed;
 }
