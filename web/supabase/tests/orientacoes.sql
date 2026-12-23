@@ -174,6 +174,7 @@ begin
   delete from postop_templates where id = t_dent;
   select template_id is null into ok from postop_records where id = r3; if not ok then raise exception 'template_id deveria virar nulo'; end if;
   -- apagar o paciente leva os documentos entregues junto
+  delete from appointments where id = a1; -- agendamento sem paciente viola appointments_check; a cascata em si não depende disso
   delete from patients where id = p1;
   select count(*) into n from postop_records where patient_id = p1; if n <> 0 then raise exception 'cascata do paciente falhou'; end if;
   -- apagar a clínica leva tudo
