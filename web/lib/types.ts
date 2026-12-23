@@ -311,6 +311,8 @@ export type AnamnesisSummaryKey = "alergia" | "pressao" | "diabetes" | "medicame
 
 export interface AnamnesisTemplate {
   id: string; name: string; questions: AnamnesisQuestion[]; createdAt: string;
+  /** Chave estável de modelo da casa (ex. "padrao_v2"); modelos próprios não têm. */
+  key?: string;
   /** Quem revisou clinicamente o modelo. Sem isso, a interface mostra "modelo não revisado" e o PDF sai com marca d'água de rascunho. */
   reviewedBy?: string; reviewedAt?: string;
 }
@@ -704,5 +706,7 @@ export interface PostopRecord {
   issuedOn: string; // yyyy-mm-dd
   deliveredAt?: string;
   professionalName?: string;
+  /** Selo de revisão do modelo no momento da entrega (cópia gravada pelo banco). Vazio = o modelo não estava revisado. Só vale para documento entregue. */
+  templateReviewedBy?: string; templateReviewedAt?: string;
   createdAt: string;
 }

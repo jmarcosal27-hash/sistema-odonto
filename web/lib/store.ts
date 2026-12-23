@@ -30,8 +30,8 @@ import { checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchCashed, batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
 import { buildSeed } from "./seed";
-import { makeStamp, reviewAfterSave, sameContent } from "./review";
-import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, type RecordInput, type TemplateInput } from "./postop-checks";
+import { ANAMNESE_V2_KEY, isReviewed, makeStamp, reviewAfterSave, sameContent } from "./review";
+import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, deliveryError, sanitizeBlocks, type RecordInput, type TemplateInput } from "./postop-checks";
 import { POSOP_MODELOS } from "./content/posop-modelos";
 import { ANAMNESE_PADRAO_V2 } from "./content/anamnese-padrao";
 import { normalizeQuestionText } from "./anamnesis-model";
@@ -119,6 +119,8 @@ function load(): Db {
   try {
     const raw = localStorage.getItem(KEY);
     cache = raw ? migrate(JSON.parse(raw) as Db) : buildSeed(emptyDb());
+    // Leitura defensiva: itens de orientação malformados (dado antigo ou editado à mão) são descartados em vez de quebrar a tela.
+    for (const x of [...(cache.postopTemplates ?? []), ...(cache.postopRecords ?? [])]) x.blocks = sanitizeBlocks(x.blocks);
     persist();
   } catch {
     cache = buildSeed(emptyDb());
@@ -719,16 +721,16 @@ const localApi = {
         Object.assign(t, makeStamp(reviewer, new Date().toISOString()));
       });
     },
-    /** Instala o "Anamnese padrão" (v2) sem revisão. Se já existe modelo com esse nome, devolve o id dele sem duplicar. */
+    /** Instala o "Anamnese padrão" (v2) sem revisão. Se já existe (pela chave "padrao_v2" ou, em modelo antigo sem chave, pelo nome), devolve o id dele sem duplicar. */
     async installV2(): Promise<string> {
       let out = "";
       commit((db) => {
         guard(db);
-        const key = normalizeQuestionText(ANAMNESE_PADRAO_V2.name);
-        const found = db.anamnesisTemplates.find((x) => normalizeQuestionText(x.name) === key);
+        const nameKey = normalizeQuestionText(ANAMNESE_PADRAO_V2.name);
+        const found = db.anamnesisTemplates.find((x) => x.key === ANAMNESE_V2_KEY) ?? db.anamnesisTemplates.find((x) => normalizeQuestionText(x.name) === nameKey);
         if (found) { out = found.id; return; }
         out = uid();
-        db.anamnesisTemplates.push({ id: out, name: ANAMNESE_PADRAO_V2.name, questions: ANAMNESE_PADRAO_V2.questions.map((q) => ({ ...q, id: uid() })), createdAt: new Date().toISOString() });
+        db.anamnesisTemplates.push({ id: out, key: ANAMNESE_V2_KEY, name: ANAMNESE_PADRAO_V2.name, questions: ANAMNESE_PADRAO_V2.questions.map((q) => ({ ...q, id: uid() })), createdAt: new Date().toISOString() });
       });
       return out;
     },
@@ -799,12 +801,14 @@ const localApi = {
           delete existing.reviewedBy; delete existing.reviewedAt;
           Object.assign(existing, clean, stamp);
         } else {
+          if (t.key && db.postopTemplates.some((x) => x.key === t.key)) throw new Error("Já existe um modelo com essa chave nesta clínica.");
           id = uid();
           db.postopTemplates.push({ id, ...(t.key ? { key: t.key } : {}), ...clean, createdAt: new Date().toISOString() });
         }
       });
       return id;
     },
+    // Demo: não há papéis (dono/dentista/recepção); o app local é de uma pessoa só. No modo com conta, o banco confere o papel no gatilho de revisão.
     async approveTemplate(id: string, reviewer: string) {
       commit((db) => {
         guard(db);
@@ -829,6 +833,8 @@ const localApi = {
         const records = (db.postopRecords ??= []);
         const clean = checkPostopRecord(r, uid);
         if (!db.patients.some((p) => p.id === clean.patientId)) throw new Error("Paciente não encontrado.");
+        if (clean.templateId && !(db.postopTemplates ?? []).some((x) => x.id === clean.templateId)) throw new Error("Modelo não encontrado.");
+        if (clean.appointmentId && !db.appointments.some((x) => x.id === clean.appointmentId)) throw new Error("Agendamento não encontrado.");
         const existing = r.id ? records.find((x) => x.id === r.id) : undefined;
         if (r.id && !existing) throw new Error("Orientação não encontrada.");
         if (existing) {
@@ -849,6 +855,12 @@ const localApi = {
         const r = (db.postopRecords ??= []).find((x) => x.id === id);
         if (!r) throw new Error("Orientação não encontrada.");
         if (r.deliveredAt) throw new Error(ERR_DELIVERED_EDIT);
+        const bad = deliveryError(r);
+        if (bad) throw new Error(bad);
+        // Cópia do selo do modelo no momento da entrega (o banco faz o mesmo): só vale se o modelo estava revisado.
+        const tpl = r.templateId ? db.postopTemplates.find((x) => x.id === r.templateId) : undefined;
+        delete r.templateReviewedBy; delete r.templateReviewedAt;
+        if (tpl && isReviewed(tpl)) { r.templateReviewedBy = tpl.reviewedBy; r.templateReviewedAt = tpl.reviewedAt; }
         r.deliveredAt = new Date().toISOString();
       });
     },
@@ -856,7 +868,8 @@ const localApi = {
       commit((db) => {
         guard(db);
         const r = (db.postopRecords ??= []).find((x) => x.id === id);
-        if (r?.deliveredAt) throw new Error(ERR_DELIVERED_DELETE);
+        if (!r) throw new Error("Orientação não encontrada.");
+        if (r.deliveredAt) throw new Error(ERR_DELIVERED_DELETE);
         db.postopRecords = db.postopRecords.filter((x) => x.id !== id);
       });
     },

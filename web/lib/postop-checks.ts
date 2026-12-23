@@ -77,3 +77,26 @@ export function checkPostopRecord(r: RecordInput, mkId: () => string): CleanReco
     appointmentId: r.appointmentId || undefined, note: note || undefined, issuedOn: r.issuedOn, professionalName: professionalName || undefined,
   };
 }
+
+/** Leitura defensiva do jsonb vindo do banco: descarta itens malformados (sem texto, período/tipo fora da lista) em vez de quebrar a tela. */
+export function sanitizeBlocks(raw: unknown): PostopBlock[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PostopBlock[] = [];
+  for (const b of raw) {
+    if (!b || typeof b !== "object") continue;
+    const x = b as Record<string, unknown>;
+    if (typeof x.id !== "string" || !x.id || typeof x.text !== "string" || !x.text.trim()) continue;
+    if (typeof x.period !== "string" || !PERIODS.includes(x.period) || typeof x.kind !== "string" || !KINDS.includes(x.kind)) continue;
+    out.push({ id: x.id, period: x.period as PostopBlock["period"], kind: x.kind as PostopBlock["kind"], text: x.text });
+    if (out.length >= MAX_BLOCKS) break;
+  }
+  return out;
+}
+
+/** Regras de entrega (o banco repete as mesmas no guard): devolve a mensagem do primeiro problema ou null. */
+export function deliveryError(r: { blocks: unknown[]; procedureLabel: string; issuedOn: string; returnOn?: string }): string | null {
+  if (!r.blocks.length) return "Orientação sem itens não pode ser entregue: inclua ao menos uma orientação.";
+  if (!r.procedureLabel.trim()) return "Informe o procedimento antes de entregar a orientação.";
+  if (r.returnOn && r.returnOn < r.issuedOn) return "A data do retorno não pode ser anterior à data da orientação.";
+  return null;
+}
