@@ -189,7 +189,13 @@ export function validateReturn(issuedOn: string, returnOn?: string, returnTime?:
 }
 
 // ---------- WhatsApp ----------
-/** Texto simples com *negrito* do WhatsApp. Só usa o que está no documento. Nunca corta no meio de um bloco. */
+/**
+ * Texto simples com *negrito* do WhatsApp. Só usa o que está no documento. Nunca corta no meio de um bloco.
+ * Os blocos "procurar" saem juntos num bloco final fixo, "Quando procurar atendimento" (sem repetir por período),
+ * e nunca são cortados. Se o texto passar do limite, cortam-se primeiro as informações (do fim para o começo) e
+ * depois o que fazer/evitar; se só restarem os "procurar", eles são mantidos mesmo acima do limite.
+ * `truncated` indica que algum bloco informativo, de fazer ou de evitar ficou de fora.
+ */
 export function toWhatsappText(record: PostopRecord, clinicName: string, professionalLine?: string, limit = WHATSAPP_LIMIT): { text: string; truncated: boolean } {
   const head: string[] = [`*Orientações – ${record.procedureLabel}*`];
   if (clinicName.trim()) head.push(clinicName.trim());
@@ -208,21 +214,37 @@ export function toWhatsappText(record: PostopRecord, clinicName: string, profess
   if (pro) tail.push("", pro);
 
   const flat: { period: PostopPeriod; kind: PostopBlockKind; text: string }[] = [];
-  for (const g of groupBlocks(record.blocks)) for (const k of g.kinds) for (const b of k.blocks) { if (b.text.trim()) flat.push({ period: g.period, kind: k.kind, text: b.text.trim() }); }
+  const urgent: string[] = [];
+  for (const g of groupBlocks(record.blocks)) for (const k of g.kinds) for (const b of k.blocks) {
+    const text = b.text.trim();
+    if (!text) continue;
+    if (k.kind === "procurar") urgent.push(text);
+    else flat.push({ period: g.period, kind: k.kind, text });
+  }
 
-  const render = (count: number) => {
+  // Ordem de corte: informações (do fim para o começo), depois fazer/evitar (do fim para o começo).
+  const cutOrder = [
+    ...flat.map((_, i) => i).filter((i) => flat[i].kind === "informacao").reverse(),
+    ...flat.map((_, i) => i).filter((i) => flat[i].kind !== "informacao").reverse(),
+  ];
+  const render = (dropped: Set<number>) => {
     const body: string[] = [];
     let lastP: PostopPeriod | null = null, lastK: PostopBlockKind | null = null;
-    for (const b of flat.slice(0, count)) {
+    flat.forEach((b, i) => {
+      if (dropped.has(i)) return;
       if (b.period !== lastP) { body.push("", `*${PERIOD_LABELS[b.period]}*`); lastP = b.period; lastK = null; }
       if (b.kind !== lastK) { body.push(`_${KIND_LABELS[b.kind]}_`); lastK = b.kind; }
       body.push(`• ${b.text}`);
-    }
+    });
+    if (urgent.length) body.push("", "*Quando procurar atendimento*", ...urgent.map((t) => `• ${t}`));
     return [...head, ...body, ...tail].join("\n");
   };
-  let count = flat.length;
-  while (count > 0 && render(count).length > limit) count--;
-  return { text: render(count), truncated: count < flat.length };
+  const dropped = new Set<number>();
+  for (const i of cutOrder) {
+    if (render(dropped).length <= limit) break;
+    dropped.add(i);
+  }
+  return { text: render(dropped), truncated: dropped.size > 0 };
 }
 
 // ---------- validação ----------

@@ -118,6 +118,26 @@ assert.ok(shown.length > 0 && shown.length < 20);
 assert.deepEqual(shown.map((b) => b.id), big.slice(0, shown.length).map((b) => b.id), "ordem preservada");
 for (let i = 0; i < 20; i++) assert.equal(wt.text.includes(`Bloco ${i} `) , i < shown.length, "nenhum bloco cortado pela metade");
 
+// procurar: bloco final fixo, nunca cortado
+assert.ok(w1.text.includes("*Quando procurar atendimento*\n• b"), "procurar no bloco final");
+assert.equal(w1.text.split("• b").length - 1, 1, "procurar não repetido sob o período");
+assert.ok(w1.text.indexOf("• a") < w1.text.indexOf("*Quando procurar atendimento*"));
+const mix: PostopBlock[] = [
+  B("u1", "primeiras_24h", "procurar", "URGENTE um " + "y".repeat(200)),
+  B("u2", "depois", "procurar", "URGENTE dois"),
+  ...Array.from({ length: 12 }, (_, i) => B(`f${i}`, "dias_2_3", "fazer", `Faça ${i} ` + "z".repeat(300))),
+  ...Array.from({ length: 6 }, (_, i) => B(`i${i}`, "depois", "informacao", `Info ${i} ` + "w".repeat(300))),
+];
+const wm = toWhatsappText({ ...r0, blocks: mix }, "Clínica");
+assert.equal(wm.truncated, true);
+assert.ok(wm.text.length <= 3500);
+assert.ok(wm.text.includes("URGENTE um") && wm.text.includes("URGENTE dois"), "procurar sobrevive ao corte");
+assert.ok(!wm.text.includes("Info 5 "), "informação cortada primeiro");
+assert.ok(wm.text.includes("Faça 0 "), "fazer só é cortado depois das informações");
+const onlyUrgent = toWhatsappText({ ...r0, blocks: [B("u", "depois", "procurar", "URGENTE " + "q".repeat(390)), ...Array.from({ length: 12 }, (_, i) => B(`g${i}`, "depois", "fazer", `Gg ${i} ` + "z".repeat(390)))] }, "Clínica", undefined, 600);
+assert.ok(onlyUrgent.text.includes("URGENTE") && !onlyUrgent.text.includes("Gg 0 "), "só restam os procurar quando o limite é apertado");
+assert.equal(onlyUrgent.truncated, true);
+
 // validação de entrega
 assert.deepEqual(validateForDelivery(r0, "tooth"), []);
 assert.deepEqual(validateForDelivery({ ...r0, teeth: [] }, "tooth"), ["Selecione ao menos um dente."]);
