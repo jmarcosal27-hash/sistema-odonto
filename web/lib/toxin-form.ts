@@ -44,3 +44,42 @@ export function parseBrandForm(f: BrandForm, id?: string): BrandFormResult {
   const all = msg(() => validateBrand(input));
   return all ? { ok: false, errors: { ...errors, list: all } } : { ok: true, input };
 }
+
+// ---- Aviso do fator de equivalência -------------------------------------------------------------
+// Limiar de sanidade do AVISO (não bloqueia e não é dado clínico): fator muito distante de 1 costuma ser engano de digitação.
+export const FACTOR_STRONG_WARN_FACTOR = 10;
+export type FactorLevel = "none" | "check" | "strong";
+
+/** "none": vazio, inválido (o campo já mostra o erro) ou exatamente 1. "check": diferente de 1, confirmar na bula.
+ *  "strong": maior que 10 vezes ou menor que 1/10 de 1. Só orienta; nunca impede salvar. */
+export function factorLevel(text: string): FactorLevel {
+  const n = parseDecimal(text);
+  if (n === null || n <= 0 || n === 1) return "none";
+  return n > FACTOR_STRONG_WARN_FACTOR || n < 1 / FACTOR_STRONG_WARN_FACTOR ? "strong" : "check";
+}
+
+// ---- Conferência: quem confere redigita os números da bula ----------------------------------------
+export type TypedMatch = "empty" | "invalid" | "wrong" | "ok";
+
+/** Compara o que foi digitado (vírgula ou ponto) com o número cadastrado. */
+export function typedMatches(text: string, expected: number): TypedMatch {
+  if (!text.trim()) return "empty";
+  const n = parseDecimal(text);
+  if (n === null) return "invalid";
+  return Math.abs(n - expected) <= 1e-9 * Math.max(1, Math.abs(expected)) ? "ok" : "wrong";
+}
+
+export interface VerifyCheck { vial: TypedMatch; dilutions: TypedMatch[]; ok: boolean; missing: string[] }
+
+/** Confere os números redigitados com os cadastrados e lista, em português simples, o que ainda falta. */
+export function verifyCheck(brand: { vialUnits: number; dilutions: { label: string; ml: number }[] }, typed: { vialUnits: string; dilutions: string[] }): VerifyCheck {
+  const vial = typedMatches(typed.vialUnits, brand.vialUnits);
+  const dilutions = brand.dilutions.map((d, i) => typedMatches(typed.dilutions[i] ?? "", d.ml));
+  const say = (m: TypedMatch, what: string): string | null =>
+    m === "ok" ? null : m === "empty" ? `digitar ${what}` : m === "invalid" ? `corrigir ${what} (só números)` : `${what} digitado não confere com o cadastro: confira a bula ou edite a marca`;
+  const missing = [
+    say(vial, "as unidades por frasco"),
+    ...brand.dilutions.map((d, i) => say(dilutions[i], `os mL da diluição “${d.label}”`)),
+  ].filter((x): x is string => x !== null);
+  return { vial, dilutions, ok: missing.length === 0, missing };
+}

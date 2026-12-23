@@ -319,10 +319,10 @@ assert.equal(formatUnits(100), "100");
 assert.equal(formatUnits(1000), "1000");
 assert.equal(formatUnits(0), "0");
 assert.equal(formatPct(20), "+20,0%");
-assert.equal(formatPct(-100), "-100,0%");
+assert.equal(formatPct(-100), "\u2212100,0%");
 assert.equal(formatPct(0), "0,0%");
 assert.equal(formatPct(-0.04), "0,0%");
 assert.equal(formatPct(5.25), "+5,3%");
-assert.equal(formatPct(-5.25), "-5,3%");
+assert.equal(formatPct(-5.25), "\u2212" + "5,3%");
 
 console.log("toxin ok");

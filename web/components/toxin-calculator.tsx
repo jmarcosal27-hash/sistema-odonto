@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Check, CircleAlert, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, CircleAlert, Eraser, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useDb } from "@/lib/store";
 import { dateBR } from "@/lib/format";
 import { parseDecimal } from "@/lib/num-input";
@@ -46,6 +47,24 @@ function Choice<T extends string>({ legend, value, onChange, options }: {
         })}
       </div>
     </fieldset>
+  );
+}
+
+/** Indica que a escolha foi feita pelo sistema (ícone + texto, nunca só cor). */
+function AutoNote({ children }: { children: ReactNode }) {
+  return <p className="flex items-start gap-2 rounded-md bg-brand-soft px-3 py-2 text-sm font-semibold"><Info aria-hidden className="mt-0.5 size-4 shrink-0" />{children}</p>;
+}
+
+/** Resumo fixo do resultado no celular, logo acima da barra de abas. É aria-hidden de propósito: o cartão "Resultado"
+ *  já tem aria-live e anuncia a mesma informação; repetir aqui faria o leitor de tela falar duas vezes. */
+function MobileResultBar({ r }: { r: DoseResult }) {
+  const ok = canShowMark(r);
+  // Portal no body: o <main> tem animação de entrada (transform) e prenderia o "fixed" dentro dele.
+  return createPortal(
+    <div aria-hidden data-testid="toxin-mobile-bar" className={cx("fixed inset-x-0 bottom-[calc(4rem+1px+env(safe-area-inset-bottom))] z-20 flex min-h-12 items-center justify-center gap-2 border-t-2 px-4 py-2 text-center font-semibold shadow-[0_-6px_16px_-8px_rgba(31,27,46,0.25)] lg:hidden", ok ? "border-brand bg-brand-soft" : "border-danger bg-danger-soft text-danger")}>
+      {ok ? <span className="tabular-nums">Risquinho {r.roundedMarks} · {formatMl(r.roundedMl)} mL</span> : <><CircleAlert aria-hidden className="size-5 shrink-0" />Não use este resultado</>}
+    </div>,
+    document.body,
   );
 }
 
@@ -95,8 +114,14 @@ export function ToxinCalculator() {
   useEffect(() => { if (syrLoaded) saveSyringe(window.localStorage, syr); }, [syr, syrLoaded]);
 
   const usable = useMemo(() => brandsUsable(db?.toxinBrands ?? []), [db?.toxinBrands]);
-  const brand: ToxinBrand | undefined = usable.find((b) => b.id === brandId);
-  const dilution = findDilution(brand, dilKey);
+  // Com uma só marca conferida (ou uma só diluição), ela já vem escolhida e a tela avisa que foi automático.
+  const chosenBrand = usable.find((b) => b.id === brandId);
+  const autoBrand = !chosenBrand && usable.length === 1;
+  const brand: ToxinBrand | undefined = chosenBrand ?? (autoBrand ? usable[0] : undefined);
+  const chosenDilution = findDilution(brand, dilKey);
+  const autoDilution = !chosenDilution && brand?.dilutions.length === 1;
+  const dilution = chosenDilution ?? (autoDilution ? brand?.dilutions[0] : undefined);
+  const doseBox = useRef<HTMLDivElement>(null);
   const syringeRead = useMemo(() => readSyringe(syr), [syr]);
   const doseN = parseDecimal(dose);
   const doseText = dose.trim();
@@ -141,33 +166,38 @@ export function ToxinCalculator() {
           <Step n={1} title="Marca">
             <Choice legend="Marcas conferidas" value={brand?.id ?? ""} onChange={(id) => { setBrandId(id); setDilKey(""); }}
               options={usable.map((b) => ({ value: b.id, title: b.name, sub: <>Frasco de {formatUnits(b.vialUnits)} unidades · conferida por {b.verifiedBy} em {dateBR(b.verifiedAt)}</> }))} />
-            <p className="text-sm text-ink-muted">Só aparecem marcas já conferidas. Para cadastrar ou conferir, use <Link href="/ajustes/toxinas" className="font-semibold text-brand underline">Marcas de toxina</Link>.</p>
+            {autoBrand && <AutoNote>Escolhida automaticamente: é a única marca conferida.</AutoNote>}
+            <p className="text-sm text-ink-muted">Só aparecem marcas já conferidas. A marca e as unidades do frasco estão no rótulo da caixa e na bula. Para cadastrar ou conferir, use <Link href="/ajustes/toxinas" className="inline-flex min-h-11 items-center px-1 font-semibold text-brand underline">Marcas de toxina</Link>.</p>
           </Step>
 
           <Step n={2} title="Diluição">
             {brand ? (
               <Choice legend={`Diluições de ${brand.name}`} value={dilution ? dilutionKey(dilution) : ""} onChange={setDilKey}
-                options={brand.dilutions.map((d) => ({ value: dilutionKey(d), title: d.label, sub: `${formatMl(d.ml)} mL de diluente no frasco` }))} />
+                options={brand.dilutions.map((d) => ({ value: dilutionKey(d), title: d.label, sub: `${formatUnits(d.ml)} mL de diluente no frasco` }))} />
             ) : <p className="text-sm text-ink-muted">Escolha a marca primeiro.</p>}
-            <p className="text-sm text-ink-muted">Só as diluições cadastradas e conferidas podem ser usadas.</p>
+            {autoDilution && <AutoNote>Escolhida automaticamente: é a única diluição cadastrada.</AutoNote>}
+            <p className="text-sm text-ink-muted">Quantos mL de diluente vão no frasco está na bula. Só as diluições cadastradas e conferidas podem ser usadas.</p>
           </Step>
 
           <Step n={3} title="Seringa">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Capacidade (mL)" error={syr.capacity && !syringeRead.ok ? syringeRead.capacityError : undefined}>
+              <Field label="Capacidade (mL)" hint="Está escrita na seringa." error={syr.capacity && !syringeRead.ok ? syringeRead.capacityError : undefined}>
                 {(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" autoComplete="off" value={syr.capacity} invalid={!!syr.capacity && !syringeRead.ok && !!syringeRead.capacityError} onChange={(e) => setSyr({ ...syr, capacity: e.target.value })} />}
               </Field>
-              <Field label="Risquinhos" error={syr.marks && !syringeRead.ok ? syringeRead.marksError : undefined}>
+              <Field label="Risquinhos" hint="Ex.: seringa de 1 mL com 100 risquinhos." error={syr.marks && !syringeRead.ok ? syringeRead.marksError : undefined}>
                 {(id, d) => <Input id={id} aria-describedby={d} inputMode="numeric" autoComplete="off" value={syr.marks} invalid={!!syr.marks && !syringeRead.ok && !!syringeRead.marksError} onChange={(e) => setSyr({ ...syr, marks: e.target.value })} />}
               </Field>
             </div>
-            <p className="text-sm text-ink-muted">Veja na seringa em mãos: quantos mL ela comporta e quantos risquinhos tem no total. A última seringa usada fica guardada neste aparelho (só a seringa, nunca dose nem paciente).</p>
+            <p className="text-sm text-ink-muted">Olhe a seringa que você vai usar: quantos mL ela comporta e quantos risquinhos tem no total. A última seringa usada fica guardada neste aparelho (só a seringa, nunca dose nem paciente).</p>
           </Step>
 
           <Step n={4} title="Dose desejada">
-            <Field label="Unidades do seu protocolo" error={doseText && doseN === null ? "Digite só números, como 4 ou 2,5." : doseText && doseN === 0 ? "A dose precisa ser maior que zero." : undefined} hint={factorNote ?? undefined}>
-              {(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" autoComplete="off" className="h-14 text-2xl font-semibold tabular-nums" value={dose} invalid={!!doseText && (doseN === null || doseN === 0)} onChange={(e) => setDose(e.target.value)} />}
-            </Field>
+            <div ref={doseBox} className="flex items-start gap-2">
+              <Field className="min-w-0 flex-1" label="Unidades do seu protocolo" error={doseText && doseN === null ? "Digite só números, como 4 ou 2,5." : doseText && doseN === 0 ? "A dose precisa ser maior que zero." : undefined} hint={factorNote ?? "É a dose que o seu protocolo manda aplicar. Ex.: 4."}>
+                {(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" autoComplete="off" placeholder="ex.: 4" className="h-14 text-2xl font-semibold tabular-nums" value={dose} invalid={!!doseText && (doseN === null || doseN === 0)} onChange={(e) => setDose(e.target.value)} />}
+              </Field>
+              <Button type="button" variant="secondary" className={cx("mt-2 h-14 shrink-0", TOUCH)} disabled={!dose} onClick={() => { setDose(""); doseBox.current?.querySelector("input")?.focus(); }}><Eraser aria-hidden className="size-4" />Limpar dose</Button>
+            </div>
           </Step>
         </div>
 
@@ -184,6 +214,8 @@ export function ToxinCalculator() {
           </Card>
         </div>
       </div>
+
+      {result && <><MobileResultBar r={result} /><div aria-hidden className="h-14 lg:hidden" /></>}
 
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -217,10 +249,10 @@ function ResultView({ r, syringe, input, brand }: { r: DoseResult; syringe: Syri
       <Warnings r={r} />
       {r.ok && (
         <dl className="divide-y divide-border rounded-md border border-border px-3">
-          <Row label="Dose real depois de arredondar">{formatUnits(r.roundedBrandUnits)} un. da marca{factor !== 1 && <span className="block text-xs font-normal text-ink-muted">≈ {formatUnits(r.roundedBrandUnits / factor)} un. do seu protocolo</span>}</Row>
+          {showMark && <Row label="Dose real depois de arredondar">{formatUnits(r.roundedBrandUnits)} un. da marca{factor !== 1 && <span className="block text-xs font-normal text-ink-muted">≈ {formatUnits(r.roundedBrandUnits / factor)} un. do seu protocolo</span>}</Row>}
           <Row label="Diferença por arredondar ao risquinho">{formatPct(r.errorPct)}</Row>
           <Row label="Concentração">{formatUnits(conc)} un. da marca por mL</Row>
-          <Row label="Valor exato, sem arredondar">{formatUnits(r.marks)} risquinhos · {formatMl(r.ml)} mL · {formatUnits(r.brandUnits)} un. da marca</Row>
+          {showMark && <Row label="Valor exato, sem arredondar">{formatUnits(r.marks)} risquinhos · {formatMl(r.ml)} mL · {formatUnits(r.brandUnits)} un. da marca</Row>}
         </dl>
       )}
     </>

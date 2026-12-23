@@ -110,9 +110,9 @@ export default function Page() {
       </Card>
 
       {TOXIN_TOOLS && (
-        <Card className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-semibold">Marcas de toxina</h2><p className="text-sm text-ink-muted">Cadastre as marcas da clínica e confira os números antes de usar a calculadora.</p></div>
-          <Link href="/ajustes/toxinas" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand">Abrir marcas de toxina</Link>
+        <Card className="space-y-1">
+          <h2 className="font-semibold">Marcas de toxina</h2><p className="text-sm text-ink-muted">Cadastre as marcas da clínica e confira os números antes de usar a calculadora.</p>
+          <Link href="/ajustes/toxinas" className="-mb-2 inline-flex min-h-11 items-center text-sm font-semibold text-brand">Abrir marcas de toxina</Link>
         </Card>
       )}
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cleanDose, doseProblem, cleanMarks, checkHofItem, markDoses, totalDose, pointsWithoutDose, setDose, doseSummary } from "./hof.ts";
+import { cleanDose, doseProblem, cleanMarks, checkHofItem, markDoses, totalDose, pointsWithoutDose, setDose, doseSummary, looksLikeToxin } from "./hof.ts";
 import type { HofShape, PlanItem } from "./types.ts";
 
 const pt = (id: string, dose?: unknown): HofShape => ({ id, kind: "point", points: [[10, 20]], ...(dose === undefined ? {} : { dose: dose as number }) });
@@ -68,3 +68,9 @@ const old = checkHofItem(item({ hofMarks: [pt("a")], productAmount: 1, productUn
 assert.equal(old.productAmount, 1); assert.equal(old.productUnit, "mL");
 assert.equal(checkHofItem(item({})).productAmount, undefined);
 console.log("hof.test ok");
+
+// looksLikeToxin: só para aviso
+assert.equal(looksLikeToxin("Toxina botulínica estética"), true);
+assert.equal(looksLikeToxin("BOTOX testa"), true);
+assert.equal(looksLikeToxin("Preenchimento labial"), false);
+assert.equal(looksLikeToxin(undefined), false);

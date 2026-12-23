@@ -184,6 +184,9 @@ export const totalDose = (marks: HofShape[] | undefined): number => markDoses(ma
 /** Quantidade de pontos sem dose. */
 export const pointsWithoutDose = (marks: HofShape[] | undefined): number =>
   (marks ?? []).filter((m) => m.kind === "point" && cleanDose(m.dose) === undefined).length;
+/** O nome parece de toxina botulínica? Só serve para um AVISO (nunca decide nada): os nomes são livres. */
+export const looksLikeToxin = (name: string | undefined): boolean =>
+  /toxin|botul|botox/.test((name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
 /** Define (ou remove, com undefined) a dose de um ponto, sem mudar o array original. */
 export function setDose(marks: HofShape[], id: string, dose: number | undefined): HofShape[] {
   return marks.map((m) => {

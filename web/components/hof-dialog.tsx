@@ -3,10 +3,11 @@
 import { useState } from "react";
 import type { Db, HofFace, HofShape, HofUnit, PlanItem } from "@/lib/types";
 import { HOF_SPECIALTY_ID } from "@/lib/catalog";
-import { HOF_SUGGESTED_PRICES, HOF_UNITS, hofRegionLabel, markDoses, totalDose } from "@/lib/hof";
+import { HOF_SUGGESTED_PRICES, HOF_UNITS, hofRegionLabel, looksLikeToxin, markDoses, pointsWithoutDose, totalDose } from "@/lib/hof";
 import { TOXIN_TOOLS } from "@/lib/flags";
 import { allProcedures } from "@/lib/store";
 import { parseMoney, uid } from "@/lib/format";
+import { TriangleAlert } from "lucide-react";
 import { Button, Field, Input, Modal, Select } from "./ui";
 
 const asMoney = (c: number | undefined) => (c === undefined ? "" : (c / 100).toFixed(2).replace(".", ","));
@@ -24,6 +25,7 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
   const [dentist, setDentist] = useState(db.profile.professionalName ?? "");
   const sumMode = TOXIN_TOOLS && markDoses(marks).length > 0;
   const sum = totalDose(marks);
+  const without = TOXIN_TOOLS ? pointsWithoutDose(marks) : 0;
   const amountN = sumMode ? sum : Number(amount.replace(",", "."));
   const hasAmount = sumMode || amount.trim() !== "";
   const amountOk = sumMode || !hasAmount || (Number.isFinite(amountN) && amountN > 0 && amountN <= 9999);
@@ -59,6 +61,19 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
           </Field>
           <Field label="Unidade">{(id) => <Select id={id} value={sumMode ? "U" : unit} disabled={sumMode} onChange={(e) => setUnit(e.target.value as HofUnit)}>{HOF_UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</Select>}</Field>
         </div>
+        {without > 0 && (
+          <p role="status" className="flex items-start gap-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-sm font-semibold">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{without} {without === 1 ? "ponto sem dose não entra" : "pontos sem dose não entram"} na soma. Você ainda pode salvar assim.
+          </p>
+        )}
+        {sumMode && proc && (
+          <p role="status" className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm ${looksLikeToxin(proc.name) ? "border-border bg-surface-300" : "border-warning bg-warning-soft font-semibold"}`}>
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            {looksLikeToxin(proc.name)
+              ? "A quantidade é a soma das doses dos pontos, em unidades (U)."
+              : "Este procedimento não parece ser de toxina, mas a quantidade vem da soma das doses dos pontos, em unidades (U). Escolha o procedimento de toxina ou apague as doses dos pontos no faceograma."}
+          </p>
+        )}
         {TOXIN_TOOLS && <p className="text-sm"><a href="/hof/calculadora" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center font-semibold text-brand underline">Calculadora de toxina<span className="sr-only"> (abre em nova aba, sem fechar esta janela)</span></a></p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Valor (R$)" hint="Em branco = definir depois">{(id, d) => <Input id={id} aria-describedby={d} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0,00" />}</Field>

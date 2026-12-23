@@ -49,11 +49,11 @@ function ShapeView({ s, color, interactive, picked, label, onActivate }: {
           <circle cx={a[0]} cy={a[1]} r={picked ? 2 : 1.6} fill={c} />
           {picked && ring(a[0], a[1], 4.6)}
           {TOXIN_TOOLS && s.dose !== undefined && (() => {
-            const t = `${fmtDose(s.dose)} U`, w = t.length * 4.9 + 5, left = a[0] > HOF_VIEW.w - 60, x0 = left ? a[0] - 5 - w : a[0] + 5;
+            const t = `${fmtDose(s.dose)} U`, w = t.length * 7.2 + 6, left = a[0] > HOF_VIEW.w - 60, x0 = left ? a[0] - 5 - w : a[0] + 5; // fonte 11,5 no desenho = cerca de 12 px num celular de 390 px
             return (
               <g aria-hidden pointerEvents="none">
-                <rect x={x0} y={a[1] - 5.5} width={w} height={11} rx={2.5} fill="#111" fillOpacity={0.88} stroke="#fff" strokeOpacity={0.7} strokeWidth={0.3} />
-                <text x={x0 + w / 2} y={a[1] + 2.9} textAnchor="middle" fontSize={8} fontWeight={700} fill="#fff" style={{ fontFamily: "system-ui, sans-serif" }}>{t}</text>
+                <rect x={x0} y={a[1] - 7.5} width={w} height={15} rx={3} fill="#111" fillOpacity={0.88} stroke="#fff" strokeOpacity={0.7} strokeWidth={0.3} />
+                <text x={x0 + w / 2} y={a[1] + 4} textAnchor="middle" fontSize={11.5} fontWeight={700} fill="#fff" style={{ fontFamily: "system-ui, sans-serif" }}>{t}</text>
               </g>
             );
           })()}
@@ -86,7 +86,7 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
   face: HofFace; regions?: string[]; placedRegions?: string[]; shapes?: HofShape[]; placedShapes?: HofShape[]; className?: string;
   interaction?: {
     mode: "regions" | "draw"; tool: Tool; color: string; onToggleRegion: (id: string) => void; onShapes: (next: HofShape[]) => void;
-    picked?: string; onPick: (id: string | undefined) => void;
+    picked?: string; onPick: (id: string | undefined, created?: boolean) => void;
   };
 }) {
   const [missing, setMissing] = useState(false);
@@ -112,7 +112,7 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
     if (!interaction) return;
     const id = uid();
     interaction.onShapes([...shapes, { id, kind, points, color: interaction.color }]);
-    if (TOXIN_TOOLS && kind === "point") interaction.onPick(id); // abre o campo de dose do ponto novo
+    if (TOXIN_TOOLS && kind === "point") interaction.onPick(id, true); // abre o campo de dose do ponto novo e leva o foco para ele
   };
   const finish = (a: Pt, b: Pt, kind: "arrow" | "line") => { if (Math.hypot(a[0] - b[0], a[1] - b[1]) >= 6) add(kind, [a, b]); setDraft(null); };
 
@@ -207,8 +207,11 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
 }
 
 /** Campo de dose do ponto escolhido (só com TOXIN_TOOLS). Enter confirma, Esc volta ao valor salvo. */
-function DoseEditor({ n, dose, onDose }: { n: number; dose?: number; onDose: (d: number | undefined) => void }) {
+function DoseEditor({ n, dose, onDose, focusOnMount }: { n: number; dose?: number; onDose: (d: number | undefined) => void; focusOnMount?: boolean }) {
   const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  // Só quando o ponto acabou de ser criado: escolher um ponto existente (inclusive pelo teclado) não rouba o foco.
+  useEffect(() => { if (focusOnMount) field.current?.focus(); }, [focusOnMount]);
   const [text, setText] = useState(dose === undefined ? "" : fmtDose(dose));
   const [err, setErr] = useState<string | undefined>();
   const commit = () => {
@@ -223,7 +226,7 @@ function DoseEditor({ n, dose, onDose }: { n: number; dose?: number; onDose: (d:
     <div data-dose-field className="mx-auto flex w-full max-w-[26rem] flex-wrap items-end gap-2 rounded-lg border border-border-strong bg-surface-100 p-2.5">
       <div className="min-w-0 flex-1 basis-40">
         <label htmlFor={id} className="mb-1 block text-sm font-semibold">Dose neste ponto (U)<span className="sr-only"> (ponto {n})</span></label>
-        <input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder="0" aria-invalid={!!err || undefined} aria-describedby={err ? `${id}-e` : undefined}
+        <input id={id} ref={field} inputMode="decimal" autoComplete="off" value={text} placeholder="ex.: 4" aria-invalid={!!err || undefined} aria-describedby={err ? `${id}-e` : undefined}
           onChange={(e) => { setText(e.target.value); setErr(undefined); }} onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commit(); }
@@ -258,6 +261,7 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
   const [mode, setMode] = useState<"regions" | "draw">("regions");
   const [tool, setTool] = useState<Tool>("point");
   const [picked, setPicked] = useState<string>();
+  const [fresh, setFresh] = useState<string>(); // ponto recém-criado: seu campo de dose recebe o foco
   const [color, setColor] = useState<string>(HOF_COLORS[0].id);
   const [full, setFull] = useState(false);
 
@@ -327,10 +331,10 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
 
       <div className="mx-auto w-full" style={{ maxWidth: full ? "min(100%, calc((100dvh - 14rem) * 0.75))" : "26rem" }}>
         <FaceStage face={face} regions={regions} placedRegions={placedRegions} shapes={shapes} placedShapes={placedShapes}
-          interaction={{ mode, tool, color, onToggleRegion, onShapes, picked, onPick: setPicked }} />
+          interaction={{ mode, tool, color, onToggleRegion, onShapes, picked, onPick: (id, created) => { setPicked(id); setFresh(created ? id : undefined); } }} />
       </div>
       {TOXIN_TOOLS && mode === "draw" && pickedPoint && (
-        <DoseEditor key={pickedPoint.id} n={shapes.indexOf(pickedPoint) + 1} dose={pickedPoint.dose} onDose={(d) => onShapes(setDose(shapes, pickedPoint.id, d))} />
+        <DoseEditor key={pickedPoint.id} focusOnMount={fresh === pickedPoint.id} n={shapes.indexOf(pickedPoint) + 1} dose={pickedPoint.dose} onDose={(d) => onShapes(setDose(shapes, pickedPoint.id, d))} />
       )}
       {TOXIN_TOOLS && <DoseSummary shapes={shapes} />}
       <p className="text-center text-xs text-ink-muted">

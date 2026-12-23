@@ -254,10 +254,10 @@ export function formatUnits(u: number): string {
   return u < 0 && /[1-9]/.test(t) ? `-${t}` : t;
 }
 
-/** 1 casa, com sinal explicito (+/-); zero sem sinal. */
+/** 1 casa, com sinal explicito (+ ou \u2212, o sinal de menos de verdade); zero sem sinal. */
 export function formatPct(p: number): string {
   if (!Number.isFinite(p)) return "0,0%";
   const s = fixedHalfUp(p, 1);
   if (!/[1-9]/.test(s)) return "0,0%";
-  return `${p < 0 ? "-" : "+"}${s}%`;
+  return `${p < 0 ? "\u2212" : "+"}${s}%`;
 }
