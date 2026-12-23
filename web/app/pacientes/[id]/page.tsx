@@ -21,9 +21,11 @@ import { ClinicalNotes } from "@/components/clinical-notes";
 import { Anamnesis } from "@/components/anamnesis";
 import { Documents } from "@/components/documents";
 import { PatientFiles } from "@/components/patient-files";
+import { Postop } from "@/components/postop";
+import { ORIENTACOES } from "@/lib/flags";
 
 const SEX = { female: "Feminino", male: "Masculino", other: "Outro" };
-type Tab = "resumo" | "clinico" | "financeiro";
+type Tab = "resumo" | "clinico" | "orientacoes" | "financeiro";
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -86,7 +88,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4 min-w-0">
           <Segmented label="Seção da ficha" value={tab} onChange={setTab}
-            options={[{ value: "resumo", label: "Resumo" }, { value: "clinico", label: "Clínico" }, { value: "financeiro", label: <>Financeiro{due ? <><span className="ml-1.5 hidden tabular-nums text-ink-muted sm:inline">· {money(due)}</span><span aria-hidden className="ml-1.5 inline-block size-1.5 rounded-full bg-warning align-middle sm:hidden" /><span className="sr-only sm:hidden">, {money(due)} a receber</span></> : null}</> }]} />
+            options={[{ value: "resumo", label: "Resumo" }, { value: "clinico", label: "Clínico" }, ...(ORIENTACOES ? [{ value: "orientacoes" as const, label: "Orientações" }] : []), { value: "financeiro", label: <>Financeiro{due ? <><span className="ml-1.5 hidden tabular-nums text-ink-muted sm:inline">· {money(due)}</span><span aria-hidden className="ml-1.5 inline-block size-1.5 rounded-full bg-warning align-middle sm:hidden" /><span className="sr-only sm:hidden">, {money(due)} a receber</span></> : null}</> }]} />
           {tab === "resumo" && <>
           {toResolve.length > 0 && (
             <Card className="space-y-2 border-2 border-warning bg-warning-soft">
@@ -135,6 +137,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           <PatientFiles db={db} patientId={p.id} />
 
           </>}
+          {ORIENTACOES && tab === "orientacoes" && <Postop db={db} patientId={p.id} />}
           {tab === "financeiro" && <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Kpi tone="warning" label="Orçamento esperando" value={waiting ? money(waiting) : "—"} />
