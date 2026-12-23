@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import { Modal, Button, Field, Input, Select, Toggle, cx } from "./ui";
 import { useToast } from "./toast";
+import { ask } from "./confirm";
 import { api, useDb } from "@/lib/store";
 import { BASE_PROCEDURES, FREQUENT_PROCEDURE_NAMES } from "@/lib/catalog";
 import { CONVENIOS_DF, INSURER_TYPE_LABEL, normName } from "@/lib/convenios-presets";
@@ -130,12 +131,17 @@ function TeamStep({ nav, done }: StepProps) {
       setName("");
     } catch (e) { toast(e instanceof Error ? e.message : "Não foi possível adicionar.", "error"); }
   };
+  const del = async (id: string, who: string) => {
+    if (!(await ask({ title: `Excluir ${who}?`, body: "Os agendamentos dele continuam, só ficam sem profissional.", confirmLabel: "Excluir", danger: true }))) return;
+    try { await api.professionals.remove(id); } catch (e) { toast(e instanceof Error ? e.message : "Não foi possível excluir.", "error"); }
+  };
   return (
     <div className="space-y-4">
-      <p className="text-sm text-ink-muted">Cada profissional ganha uma coluna na agenda. Convites para a equipe entrar no sistema ficam em Ajustes, em Equipe.</p>
+      <p className="text-sm text-ink-muted">Cada profissional ganha uma coluna na agenda. Para excluir, use a lixeira. Convites para a equipe entrar no sistema ficam em Ajustes, em Equipe.</p>
       <ul className="space-y-1.5">
         {db.professionals.map((p) => (
-          <li key={p.id} className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm"><span aria-hidden className="size-3.5 rounded-full" style={{ background: p.color }} /><span className="flex-1 truncate font-medium">{p.name}</span></li>
+          <li key={p.id} className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm"><span aria-hidden className="size-3.5 rounded-full" style={{ background: p.color }} /><span className="flex-1 truncate font-medium">{p.name}</span>
+            <button type="button" aria-label={`Excluir ${p.name}`} onClick={() => void del(p.id, p.name)} className="grid size-10 place-items-center rounded-md text-danger hover:bg-danger-soft"><Trash2 aria-hidden className="size-4" /></button></li>
         ))}
         {!db.professionals.length && <li className="text-sm text-ink-muted">Nenhum profissional ainda.</li>}
       </ul>
