@@ -2,7 +2,8 @@
 
 import { ask } from "./confirm";
 import { useState } from "react";
-import { ClipboardList, FilePenLine, Pencil, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ClipboardList, FilePenLine, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { api, isReadOnly } from "@/lib/store";
 import { ANAMNESIS_CHOICES, DEFAULT_ANAMNESIS, choiceOf, hasUnanswered } from "@/lib/catalog";
 import { templateReviewState } from "@/lib/anamnesis-model";
@@ -12,6 +13,7 @@ import { Badge, Button, Card, Empty, ErrorNote, Field, Input, Modal, Select, Tex
 import { useAction, useToast } from "./toast";
 import { removeWithUndo, usePendingRemoval } from "@/lib/undo";
 import { ANAMNESE_V2 } from "@/lib/flags";
+import { anamnesisPrintHref } from "@/lib/anamnesis-links";
 import { FillFormV2, RecordBody } from "./anamnesis-fill";
 import { AnamnesisSummary, summaryKeysOf } from "./anamnesis-summary";
 import { ReviewModal, ReviewSeal, UpdateModal, isLegacyTemplate } from "./anamnesis-templates";
@@ -50,6 +52,9 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Anamnese</h3>
         <span className="flex gap-1">
+          {ANAMNESE_V2 && templates[0] && (
+            <Link href={anamnesisPrintHref(patientId, { blankTemplateId: templates[0].id })} target="_blank" className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-brand hover:bg-brand-soft"><Printer className="size-4" />Ficha em branco</Link>
+          )}
           <Button size="sm" variant="ghost" onClick={() => setManage(true)}><ClipboardList className="size-4" />Modelos</Button>
           <Button size="sm" variant="ghost" disabled={readOnly || !templates.length} onClick={() => setForm({ kind: "new" })}><Plus className="size-4" />Preencher</Button>
         </span>
@@ -117,6 +122,9 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
                   )}
                   {!draft && r.completedAt && <p className="mt-2 text-xs text-ink-muted">Concluída em {dateBR(r.completedAt.slice(0, 10))}. Não pode ser alterada: para corrigir, crie uma revisão.</p>}
                   <div className="mt-2 flex flex-wrap gap-1">
+                    {ANAMNESE_V2 && !draft && (
+                      <Link href={anamnesisPrintHref(patientId, { recordId: r.id })} target="_blank" className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-sm font-medium text-brand hover:bg-brand-soft"><Printer className="size-3.5" />Imprimir ficha</Link>
+                    )}
                     {draft ? (
                       <>
                         <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => setForm({ kind: "draft", record: r })}><FilePenLine className="size-3.5" />Continuar</Button>
