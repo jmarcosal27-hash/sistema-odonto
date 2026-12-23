@@ -5,11 +5,16 @@ import { useState } from "react";
 import { ClipboardList, FilePenLine, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, isReadOnly } from "@/lib/store";
 import { ANAMNESIS_CHOICES, DEFAULT_ANAMNESIS, choiceOf, hasUnanswered } from "@/lib/catalog";
+import { templateReviewState } from "@/lib/anamnesis-model";
 import { dateBR, todayISO, uid, plural } from "@/lib/format";
 import type { AnamnesisAnswer, AnamnesisChoice, AnamnesisQuestion, AnamnesisRecord, AnamnesisTemplate, Db } from "@/lib/types";
 import { Badge, Button, Card, Empty, ErrorNote, Field, Input, Modal, Select, Textarea } from "./ui";
 import { useAction, useToast } from "./toast";
 import { removeWithUndo, usePendingRemoval } from "@/lib/undo";
+import { ANAMNESE_V2 } from "@/lib/flags";
+import { FillFormV2, RecordBody } from "./anamnesis-fill";
+import { AnamnesisSummary, summaryKeysOf } from "./anamnesis-summary";
+import { ReviewModal, ReviewSeal, UpdateModal, isLegacyTemplate } from "./anamnesis-templates";
 
 const alertsOf = (r: AnamnesisRecord) => r.answers.filter((a) => a.alert && choiceOf(a) === "yes");
 const choiceLabel = (c: AnamnesisChoice | undefined) => ANAMNESIS_CHOICES.find((x) => x.value === c)?.label ?? "Não respondida";
@@ -33,6 +38,12 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
   // a ficha vigente é a concluída mais recente que nenhuma revisão concluída substituiu
   const current = records.find((r) => r.status === "completed" && !completedRevisionOf.has(r.id));
   const alerts = current ? alertsOf(current) : [];
+  const [updating, setUpdating] = useState<AnamnesisTemplate | null>(null);
+  const currentTemplate = current ? templates.find((t) => t.id === current.templateId) : undefined;
+  const summaryKeys = summaryKeysOf(currentTemplate?.questions);
+  const inSummary = new Set(current ? Object.keys(summaryKeys) : []);
+  const extraAlerts = ANAMNESE_V2 ? alerts.filter((a) => !inSummary.has(a.questionId)) : alerts;
+  const legacy = templates.filter(isLegacyTemplate);
 
   return (
     <Card>
@@ -44,10 +55,22 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
         </span>
       </div>
 
-      {alerts.length > 0 && (
+      {ANAMNESE_V2 && current && <AnamnesisSummary className="mt-2" answers={current.answers} summaryKeys={summaryKeys} />}
+
+      {ANAMNESE_V2 && !readOnly && legacy.length > 0 && (
+        <div role="note" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-brand-soft px-3 py-2 text-sm">
+          <span>Existe um modelo de anamnese novo, com seções e textos de apoio. Veja o que muda antes de aplicar.</span>
+          <span className="flex flex-wrap gap-1">
+            <Button size="sm" variant="secondary" onClick={() => setUpdating(legacy[0])}>Atualizar para o modelo novo</Button>
+            <Button size="sm" variant="ghost" onClick={() => void run(() => api.anamnesis.installV2(), "Modelo novo instalado.")}>Usar o modelo padrão novo</Button>
+          </span>
+        </div>
+      )}
+
+      {extraAlerts.length > 0 && (
         <div role="note" className="mt-2 rounded-md bg-warning-soft px-3 py-2 text-sm">
           <p className="font-semibold text-danger">Atenção na anamnese vigente</p>
-          <ul className="mt-1 list-disc pl-5">{alerts.map((a) => <li key={a.questionId}>{a.text}{a.detail ? ` — ${a.detail}` : ""}</li>)}</ul>
+          <ul className="mt-1 list-disc pl-5">{extraAlerts.map((a) => <li key={a.questionId}>{a.text}{a.detail ? ` — ${a.detail}` : ""}</li>)}</ul>
         </div>
       )}
 
@@ -55,7 +78,9 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
         !templates.length ? (
           <Empty title="Nenhum modelo de anamnese" body="Comece com o modelo padrão (dá para editar as perguntas) ou crie o seu."
             action={<div className="flex flex-wrap justify-center gap-2">
-              <Button disabled={readOnly} onClick={() => void run(() => api.anamnesis.saveTemplate({ name: DEFAULT_ANAMNESIS.name, questions: DEFAULT_ANAMNESIS.questions.map((q) => ({ ...q, id: uid() })) }), "Modelo criado.")}>Usar modelo padrão</Button>
+              {ANAMNESE_V2
+                ? <Button disabled={readOnly} onClick={() => void run(() => api.anamnesis.installV2(), "Modelo criado.")}>Usar o modelo padrão novo</Button>
+                : <Button disabled={readOnly} onClick={() => void run(() => api.anamnesis.saveTemplate({ name: DEFAULT_ANAMNESIS.name, questions: DEFAULT_ANAMNESIS.questions.map((q) => ({ ...q, id: uid() })) }), "Modelo criado.")}>Usar modelo padrão</Button>}
               <Button variant="soft" onClick={() => setManage(true)}>Criar do zero</Button>
             </div>} />
         ) : <p className="text-sm text-ink-muted mt-2">Nenhuma anamnese preenchida para este paciente.</p>
@@ -76,6 +101,7 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
                       {!draft && !superseded && alertsOf(r).length > 0 && <Badge tone="danger">{plural(alertsOf(r).length, "alerta", "alertas")}</Badge>}
                     </span>
                   </summary>
+                  {ANAMNESE_V2 ? <RecordBody record={r} template={templates.find((t) => t.id === r.templateId)} /> : (
                   <dl className="mt-2 space-y-2">
                     {r.answers.map((a) => (
                       <div key={a.questionId}>
@@ -88,6 +114,7 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
                       </div>
                     ))}
                   </dl>
+                  )}
                   {!draft && r.completedAt && <p className="mt-2 text-xs text-ink-muted">Concluída em {dateBR(r.completedAt.slice(0, 10))}. Não pode ser alterada: para corrigir, crie uma revisão.</p>}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {draft ? (
@@ -111,8 +138,10 @@ export function Anamnesis({ db, patientId }: { db: Db; patientId: string }) {
         </ul>
       )}
 
-      {form && <FillForm key={form.kind === "new" ? "new" : form.record.id + form.kind} templates={templates} patientId={patientId} target={form} onClose={() => setForm(null)} />}
+      {form && ANAMNESE_V2 && <FillFormV2 key={form.kind === "new" ? "new" : form.record.id + form.kind} templates={templates} patientId={patientId} target={form} onClose={() => setForm(null)} />}
+      {form && !ANAMNESE_V2 && <FillForm key={form.kind === "new" ? "new" : form.record.id + form.kind} templates={templates} patientId={patientId} target={form} onClose={() => setForm(null)} />}
       {manage && <Templates db={db} onClose={() => setManage(false)} />}
+      {updating && <UpdateModal template={updating} onClose={() => setUpdating(null)} />}
     </Card>
   );
 }
@@ -209,7 +238,10 @@ function Templates({ db, onClose }: { db: Db; onClose: () => void }) {
   const run = useAction();
   const [editing, setEditing] = useState<AnamnesisTemplate | "new" | null>(null);
   const readOnly = isReadOnly(db);
+  const [reviewing, setReviewing] = useState<AnamnesisTemplate | null>(null);
+  const [updating, setUpdating] = useState<AnamnesisTemplate | null>(null);
 
+  if (updating) return <UpdateModal template={updating} onClose={() => setUpdating(null)} />;
   if (editing) return <TemplateEditor template={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />;
   return (
     <Modal open onClose={onClose} title="Modelos de anamnese" subtitle="Valem para toda a clínica. Fichas já preenchidas não mudam."
@@ -220,8 +252,20 @@ function Templates({ db, onClose }: { db: Db; onClose: () => void }) {
         <ul className="divide-y divide-border">
           {db.anamnesisTemplates.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <span><span className="font-semibold">{t.name}</span><span className="text-ink-muted"> · {t.questions.length} perguntas</span></span>
-              <span className="flex gap-1">
+              <span className="min-w-0">
+                <span className="font-semibold">{t.name}</span><span className="text-ink-muted"> · {t.questions.length} perguntas</span>
+                {ANAMNESE_V2 && (
+                  <span className="mt-1 block">
+                    <ReviewSeal template={t} />
+                    {templateReviewState(t) === "draft" && <span className="mt-1 block text-xs text-ink-muted">Um dentista da clínica ainda não conferiu estas perguntas.</span>}
+                  </span>
+                )}
+              </span>
+              <span className="flex flex-wrap gap-1">
+                {ANAMNESE_V2 && templateReviewState(t) === "draft" && !isLegacyTemplate(t) && (
+                  <Button size="sm" variant="secondary" disabled={readOnly} onClick={() => setReviewing(t)}>Marcar como revisado</Button>
+                )}
+                {ANAMNESE_V2 && isLegacyTemplate(t) && <Button size="sm" variant="secondary" disabled={readOnly} onClick={() => setUpdating(t)}>Atualizar para o modelo novo</Button>}
                 <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => setEditing(t)} aria-label={`Editar modelo ${t.name}`}><Pencil className="size-3.5" />Editar</Button>
                 <Button size="sm" variant="ghost" disabled={readOnly} aria-label={`Excluir modelo ${t.name}`}
                   onClick={async () => { if (await ask({ title: `Excluir o modelo "${t.name}"?`, body: "As fichas já preenchidas continuam guardadas.", confirmLabel: "Excluir", danger: true })) void run(() => api.anamnesis.removeTemplate(t.id), "Modelo excluído."); }}>
@@ -232,6 +276,7 @@ function Templates({ db, onClose }: { db: Db; onClose: () => void }) {
           ))}
         </ul>
       )}
+      {reviewing && <ReviewModal template={reviewing} defaultReviewer={db.profile.professionalName ?? ""} onClose={() => setReviewing(null)} />}
     </Modal>
   );
 }
