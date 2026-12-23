@@ -13,8 +13,8 @@ import { Odontogram } from "@/components/odontogram";
 import { ToothDialog } from "@/components/tooth-dialog";
 import { HofFaceogram } from "@/components/hof-faceogram";
 import { HofDialog } from "@/components/hof-dialog";
-import { hofRegionLabel, productText } from "@/lib/hof";
-import { HOF_ENABLED } from "@/lib/flags";
+import { hofRegionLabel, productText, doseSummary } from "@/lib/hof";
+import { HOF_ENABLED, TOXIN_TOOLS } from "@/lib/flags";
 import { PatientPicker } from "@/components/patient-picker";
 import { PatientForm } from "@/components/patient-form";
 import { useAction } from "@/components/toast";
@@ -152,7 +152,10 @@ function PlanEditor() {
               <h2 className="font-semibold">Faceograma (HOF)</h2>
               <p className="text-xs text-ink-muted">Escolha as regiões, desenhe os pontos de aplicação e adicione o procedimento.</p>
             </div>
-            <Button size="sm" disabled={!hofRegions.length} onClick={() => setHofDialog(true)}><Plus className="size-4" />Adicionar procedimento</Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {TOXIN_TOOLS && <a href="/hof/calculadora" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-brand hover:bg-brand-soft sm:min-h-9">Calculadora de toxina<span className="sr-only"> (abre em nova aba)</span></a>}
+              <Button size="sm" disabled={!hofRegions.length} onClick={() => setHofDialog(true)}><Plus className="size-4" />Adicionar procedimento</Button>
+            </div>
           </div>
           <HofFaceogram face={hofFace} onFace={setHofFace} regions={hofRegions} shapes={hofShapes} onShapes={setHofShapes}
             onToggleRegion={(id) => setHofRegions((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))}
@@ -218,7 +221,7 @@ function PlanEditor() {
                   <li key={it.id} className="grid gap-2 rounded-md bg-surface-200 p-3 sm:grid-cols-[1fr_120px_64px_150px_auto] sm:items-center">
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate">{it.procedureName}</p>
-                      <p className="text-xs text-ink-muted first-letter:uppercase">{it.hof ? [(it.hofRegions ?? []).map(hofRegionLabel).join(", "), productText(it), it.hofMarks?.length ? `${it.hofMarks.length} marcação(ões)` : ""].filter(Boolean).join(" · ") : it.tooth ? `Dente ${it.tooth}` : it.region ? regionLabel(it.region) : "Geral"}{(it.quantity ?? 1) > 1 && it.priceCents !== undefined ? ` · ${money(itemTotal(it))}` : ""}</p>
+                      <p className="text-xs text-ink-muted first-letter:uppercase">{it.hof ? [(it.hofRegions ?? []).map(hofRegionLabel).join(", "), ...(TOXIN_TOOLS && doseSummary(it.hofMarks) ? [doseSummary(it.hofMarks)] : [productText(it), it.hofMarks?.length ? `${it.hofMarks.length} marcação(ões)` : ""])].filter(Boolean).join(" · ") : it.tooth ? `Dente ${it.tooth}` : it.region ? regionLabel(it.region) : "Geral"}{(it.quantity ?? 1) > 1 && it.priceCents !== undefined ? ` · ${money(itemTotal(it))}` : ""}</p>
                     </div>
                     <Input aria-label={`Valor unitário de ${it.procedureName}`} inputMode="decimal" placeholder="Valor"
                       defaultValue={it.priceCents !== undefined ? (it.priceCents / 100).toFixed(2).replace(".", ",") : ""}

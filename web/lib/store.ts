@@ -34,6 +34,7 @@ import { ANAMNESE_V2_KEY, isReviewed, makeStamp, reviewAfterSave, sameContent } 
 import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, deliveryError, sanitizeBlocks, type RecordInput, type TemplateInput } from "./postop-checks";
 import { POSOP_MODELOS } from "./content/posop-modelos";
 import { ANAMNESE_PADRAO_V2 } from "./content/anamnese-padrao";
+import { ERR_BRAND_CHANGED, ERR_BRAND_DUPLICATE, ERR_BRAND_NOT_FOUND, checkVerifier, nameTaken, sameNumbers, validateBrand, type BrandInput } from "./toxin-checks";
 import { normalizeQuestionText } from "./anamnesis-model";
 import { MAX_DEMO_FILE_BYTES, checkFile, readAsDataUrl } from "./files";
 import { REMOTE, supabaseBrowser } from "./supabase/client";
@@ -54,7 +55,7 @@ export function emptyDb(): Db {
     patients: [], events: [], customProcedures: [], prices: {}, plans: [],
     budgets: [], treatments: [], expenses: [], appointments: [],
     installments: [], waitlist: [], recall: {}, recallMonths: {},
-    clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [], postopTemplates: [], postopRecords: [],
+    clinicalNotes: [], odontograms: {}, anamnesisTemplates: [], anamnesisRecords: [], postopTemplates: [], postopRecords: [], toxinBrands: [],
     medications: [], prescriptions: [], prescriptionTemplates: [], certificates: [], customDocuments: [], patientFiles: [],
     salesStages: defaultStages(), opportunities: [], opportunityEvents: [], salesGoals: {},
     laboratories: [], prosthesisJobs: [], prosthesisEvents: [], professionals: [], rooms: [], holidays: [], entries: [], rescheduleLog: [], rescheduleSince: new Date().toISOString(), inventoryProducts: [], inventoryLots: [], inventoryMovements: [], timeBlocks: [],
@@ -79,6 +80,7 @@ function migrate(db: Db): Db {
   db.clinicalNotes ??= [];
   db.anamnesisTemplates ??= [];
   db.postopTemplates ??= [];
+  db.toxinBrands ??= [];
   db.postopRecords ??= [];
   db.anamnesisRecords ??= [];
   db.medications ??= [];
@@ -875,6 +877,51 @@ const localApi = {
     },
   },
 
+  // Marcas de toxina da clínica (a calculadora só usa as conferidas). Demo: sem papéis; na nuvem o banco confere o papel e carimba a data.
+  toxins: {
+    async saveBrand(b: BrandInput): Promise<string> {
+      let out = "";
+      commit((db) => {
+        guard(db);
+        const clean = validateBrand(b);
+        const list = (db.toxinBrands ??= []);
+        const existing = b.id ? list.find((x) => x.id === b.id) : undefined;
+        if (b.id && !existing) throw new Error(ERR_BRAND_NOT_FOUND);
+        if (nameTaken(list, clean.name, existing?.id)) throw new Error(ERR_BRAND_DUPLICATE);
+        if (existing) {
+          // Mudou algum número: volta a "não conferida". Mudar só as observações mantém a conferência.
+          const same = sameNumbers(existing, clean);
+          Object.assign(existing, { name: clean.name, vialUnits: clean.vialUnits, dilutions: clean.dilutions, unitFactor: clean.unitFactor });
+          if (clean.notes) existing.notes = clean.notes; else delete existing.notes;
+          if (!same) { delete existing.verifiedBy; delete existing.verifiedAt; }
+          existing.updatedAt = new Date().toISOString(); // igual ao banco: mudou conteúdo, mudou updated_at
+          out = existing.id;
+        } else {
+          out = uid();
+          const now = new Date().toISOString();
+          list.push({ id: out, ...clean, createdAt: now, updatedAt: now });
+        }
+      });
+      return out;
+    },
+    async verifyBrand(id: string, reviewer: string, expectedUpdatedAt: string) {
+      commit((db) => {
+        guard(db);
+        const by = checkVerifier(reviewer);
+        const t = (db.toxinBrands ??= []).find((x) => x.id === id);
+        if (!t) throw new Error(ERR_BRAND_NOT_FOUND);
+        if (t.updatedAt !== expectedUpdatedAt) throw new Error(ERR_BRAND_CHANGED);
+        t.verifiedBy = by; t.verifiedAt = new Date().toISOString();
+      });
+    },
+    async deleteBrand(id: string) {
+      commit((db) => {
+        guard(db);
+        db.toxinBrands = (db.toxinBrands ?? []).filter((x) => x.id !== id);
+      });
+    },
+  },
+
   prescriptions: {
     async save(r: { id?: string; patientId: string; issuedOn: string; notes?: string; items: Omit<PrescriptionItem, "id" | "medicationId">[] }) {
       commit((db) => {
@@ -1559,6 +1606,7 @@ export const api: typeof localApi = remoteApi ? {
   patientFiles: remoteApi.patientFiles,
   anamnesis: remoteApi.anamnesis,
   postop: remoteApi.postop,
+  toxins: remoteApi.toxins,
   catalog: remoteApi.catalog,
   account: {
     updateProfile: remoteApi.account.updateProfile,

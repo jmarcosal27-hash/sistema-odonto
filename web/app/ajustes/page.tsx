@@ -16,6 +16,7 @@ import type { Profile } from "@/lib/types";
 import { maskCpf } from "@/lib/format";
 import { logoFromFile } from "@/lib/files";
 import { BILLING_ENABLED } from "@/lib/billing";
+import { TOXIN_TOOLS } from "@/lib/flags";
 
 const UFS = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
 
@@ -107,6 +108,13 @@ export default function Page() {
         <div><h2 className="font-semibold">Especialidades</h2><p className="text-sm text-ink-muted">{db.profile.activeSpecialtyIds.length} ativas</p></div>
         <Link href="/tabela" className="text-sm font-semibold text-brand">Escolher em Tabela de preços</Link>
       </Card>
+
+      {TOXIN_TOOLS && (
+        <Card className="space-y-1">
+          <h2 className="font-semibold">Marcas de toxina</h2><p className="text-sm text-ink-muted">Cadastre as marcas da clínica e confira os números antes de usar a calculadora.</p>
+          <Link href="/ajustes/toxinas" className="-mb-2 inline-flex min-h-11 items-center text-sm font-semibold text-brand">Abrir marcas de toxina</Link>
+        </Card>
+      )}
 
       <Card className="space-y-3">
         <h2 className="font-semibold">Seus dados</h2>

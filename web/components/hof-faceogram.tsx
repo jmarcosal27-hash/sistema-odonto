@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Eraser, Maximize2, Minimize2, MousePointer2, MoveUpRight, Minus, CircleDot, Undo2, Trash2 } from "lucide-react";
+import { Eraser, Maximize2, Minimize2, MousePointer2, MoveUpRight, Minus, CircleDot, Undo2, Trash2, TriangleAlert } from "lucide-react";
 import type { HofFace, HofShape } from "@/lib/types";
-import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_REGIONS_BY_FACE, HOF_VIEW, hofFaceSrc } from "@/lib/hof";
+import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_REGIONS_BY_FACE, HOF_VIEW, cleanDose, doseProblem, hofFaceSrc, markDoses, pointsWithoutDose, setDose, totalDose } from "@/lib/hof";
+import { TOXIN_TOOLS } from "@/lib/flags";
 import { uid } from "@/lib/format";
 import { Segmented, cx, lockBodyScroll } from "./ui";
 
@@ -20,10 +21,11 @@ const SHAPE_NAME = { point: "Ponto", arrow: "Seta", line: "Linha" } as const;
 // Visual minimalista: traço fino, sem contorno escuro. Cor própria da marcação (padrão ciano).
 const INK = "#00e5ff", AIM = "#ffd400", PLACED = "#ffffff", REGION_OFF = "#2f7dff", REGION_ON = "#1456e0";
 
+const fmtDose = (d: number) => String(d).replace(".", ",");
 const clampPt = ([x, y]: Pt): Pt => [Math.min(HOF_VIEW.w, Math.max(0, Math.round(x * 10) / 10)), Math.min(HOF_VIEW.h, Math.max(0, Math.round(y * 10) / 10))];
 
 function ShapeView({ s, color, interactive, picked, label, onActivate }: {
-  s: Pick<HofShape, "kind" | "points" | "color">; color: string; interactive?: boolean; picked?: boolean; label?: string; onActivate?: () => void;
+  s: Pick<HofShape, "kind" | "points" | "color" | "dose">; color: string; interactive?: boolean; picked?: boolean; label?: string; onActivate?: () => void;
 }) {
   const [a, b] = s.points;
   const c = s.color ?? color;
@@ -46,6 +48,15 @@ function ShapeView({ s, color, interactive, picked, label, onActivate }: {
           <circle cx={a[0]} cy={a[1]} r={2.8} fill="none" stroke="#fff" strokeOpacity={0.45} strokeWidth={0.4} />
           <circle cx={a[0]} cy={a[1]} r={picked ? 2 : 1.6} fill={c} />
           {picked && ring(a[0], a[1], 4.6)}
+          {TOXIN_TOOLS && s.dose !== undefined && (() => {
+            const t = `${fmtDose(s.dose)} U`, w = t.length * 7.2 + 6, left = a[0] > HOF_VIEW.w - 60, x0 = left ? a[0] - 5 - w : a[0] + 5; // fonte 11,5 no desenho = cerca de 12 px num celular de 390 px
+            return (
+              <g aria-hidden pointerEvents="none">
+                <rect x={x0} y={a[1] - 7.5} width={w} height={15} rx={3} fill="#111" fillOpacity={0.88} stroke="#fff" strokeOpacity={0.7} strokeWidth={0.3} />
+                <text x={x0 + w / 2} y={a[1] + 4} textAnchor="middle" fontSize={11.5} fontWeight={700} fill="#fff" style={{ fontFamily: "system-ui, sans-serif" }}>{t}</text>
+              </g>
+            );
+          })()}
         </>
       ) : (
         <>
@@ -75,7 +86,7 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
   face: HofFace; regions?: string[]; placedRegions?: string[]; shapes?: HofShape[]; placedShapes?: HofShape[]; className?: string;
   interaction?: {
     mode: "regions" | "draw"; tool: Tool; color: string; onToggleRegion: (id: string) => void; onShapes: (next: HofShape[]) => void;
-    picked?: string; onPick: (id: string | undefined) => void;
+    picked?: string; onPick: (id: string | undefined, created?: boolean) => void;
   };
 }) {
   const [missing, setMissing] = useState(false);
@@ -97,7 +108,12 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
     const r = svg.current!.getBoundingClientRect();
     return clampPt([((e.clientX - r.left) / r.width) * HOF_VIEW.w, ((e.clientY - r.top) / r.height) * HOF_VIEW.h]);
   };
-  const add = (kind: HofShape["kind"], points: Pt[]) => interaction && interaction.onShapes([...shapes, { id: uid(), kind, points, color: interaction.color }]);
+  const add = (kind: HofShape["kind"], points: Pt[]) => {
+    if (!interaction) return;
+    const id = uid();
+    interaction.onShapes([...shapes, { id, kind, points, color: interaction.color }]);
+    if (TOXIN_TOOLS && kind === "point") interaction.onPick(id, true); // abre o campo de dose do ponto novo e leva o foco para ele
+  };
   const finish = (a: Pt, b: Pt, kind: "arrow" | "line") => { if (Math.hypot(a[0] - b[0], a[1] - b[1]) >= 6) add(kind, [a, b]); setDraft(null); };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -180,12 +196,59 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
         {placedShapes.map((s) => <ShapeView key={s.id} s={s} color={PLACED} />)}
         {shapes.map((s, i) => (
           <ShapeView key={s.id} s={s} color={interaction?.color ?? INK} interactive={pickable} picked={interaction?.picked === s.id}
-            label={`${SHAPE_NAME[s.kind]} ${i + 1}${tool === "erase" ? ": apagar" : ""}`} onActivate={() => shapeHit(s.id)} />
+            label={`${SHAPE_NAME[s.kind]} ${i + 1}${TOXIN_TOOLS && s.dose !== undefined ? `: ${fmtDose(s.dose)} U` : ""}${tool === "erase" ? ": apagar" : ""}`} onActivate={() => shapeHit(s.id)} />
         ))}
         {draft && <ShapeView s={{ kind: draft.kind, points: [draft.a, draft.b] }} color={interaction?.color ?? INK} />}
         {drawing && focused && <g aria-hidden pointerEvents="none" stroke={AIM} strokeWidth={0.6} fill="none"><circle cx={cursor[0]} cy={cursor[1]} r={5} /><circle cx={cursor[0]} cy={cursor[1]} r={0.6} fill={AIM} stroke="none" /></g>}
       </svg>
       {drawing && <p id={descId} className="sr-only">Use as setas do teclado para mover a mira (Shift anda mais). Enter marca; para seta e linha, Enter no início e de novo no fim. Esc cancela.</p>}
+    </div>
+  );
+}
+
+/** Campo de dose do ponto escolhido (só com TOXIN_TOOLS). Enter confirma, Esc volta ao valor salvo. */
+function DoseEditor({ n, dose, onDose, focusOnMount }: { n: number; dose?: number; onDose: (d: number | undefined) => void; focusOnMount?: boolean }) {
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  // Só quando o ponto acabou de ser criado: escolher um ponto existente (inclusive pelo teclado) não rouba o foco.
+  useEffect(() => { if (focusOnMount) field.current?.focus(); }, [focusOnMount]);
+  const [text, setText] = useState(dose === undefined ? "" : fmtDose(dose));
+  const [err, setErr] = useState<string | undefined>();
+  const commit = () => {
+    const t = text.trim();
+    if (!t) { setErr(undefined); onDose(undefined); return; }
+    const n = Number(t.replace(",", "."));
+    const d = cleanDose(n);
+    if (d === undefined) { setErr(doseProblem(n)); return; }
+    setErr(undefined); setText(fmtDose(d)); onDose(d);
+  };
+  return (
+    <div data-dose-field className="mx-auto flex w-full max-w-[26rem] flex-wrap items-end gap-2 rounded-lg border border-border-strong bg-surface-100 p-2.5">
+      <div className="min-w-0 flex-1 basis-40">
+        <label htmlFor={id} className="mb-1 block text-sm font-semibold">Dose neste ponto (U)<span className="sr-only"> (ponto {n})</span></label>
+        <input id={id} ref={field} inputMode="decimal" autoComplete="off" value={text} placeholder="ex.: 4" aria-invalid={!!err || undefined} aria-describedby={err ? `${id}-e` : undefined}
+          onChange={(e) => { setText(e.target.value); setErr(undefined); }} onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commit(); }
+            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setText(dose === undefined ? "" : fmtDose(dose)); setErr(undefined); }
+          }}
+          className={cx("h-11 w-full rounded-md border bg-surface-200 px-3 text-base focus-visible:outline-2 focus-visible:outline-[#ff3d00]", err ? "border-danger" : "border-border-strong")} />
+      </div>
+      <button type="button" disabled={dose === undefined && !text} onClick={() => { setText(""); setErr(undefined); onDose(undefined); }}
+        className="h-11 rounded-md border border-border-strong px-3 text-sm hover:bg-surface-300 disabled:opacity-40">Remover dose</button>
+      {err && <p id={`${id}-e`} role="alert" className="basis-full text-sm font-semibold text-danger">{err}</p>}
+    </div>
+  );
+}
+
+/** Resumo das doses por ponto, com aviso de pontos sem dose. */
+function DoseSummary({ shapes }: { shapes: HofShape[] }) {
+  const withDose = markDoses(shapes).length, without = pointsWithoutDose(shapes);
+  if (!withDose && !without) return null;
+  return (
+    <div className="mx-auto w-full max-w-[26rem] text-sm" aria-live="polite">
+      <p className="font-semibold">Total: {fmtDose(totalDose(shapes))} U em {withDose} {withDose === 1 ? "ponto" : "pontos"}</p>
+      {without > 0 && <p className="flex items-center gap-1.5 text-ink"><TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />{without} {without === 1 ? "ponto sem dose" : "pontos sem dose"}</p>}
     </div>
   );
 }
@@ -198,6 +261,7 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
   const [mode, setMode] = useState<"regions" | "draw">("regions");
   const [tool, setTool] = useState<Tool>("point");
   const [picked, setPicked] = useState<string>();
+  const [fresh, setFresh] = useState<string>(); // ponto recém-criado: seu campo de dose recebe o foco
   const [color, setColor] = useState<string>(HOF_COLORS[0].id);
   const [full, setFull] = useState(false);
 
@@ -209,7 +273,7 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
     box?.querySelector<HTMLElement>("button")?.focus();
     // Captura na window + stopPropagation: Esc/Tab não chegam a um Modal que esteja por baixo.
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); setFull(false); return; }
+      if (e.key === "Escape") { if ((e.target as HTMLElement | null)?.closest?.("[data-dose-field]")) return; e.stopPropagation(); setFull(false); return; }
       if (e.key !== "Tab" || !box) return;
       const f = Array.from(box.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"));
       if (!f.length) return;
@@ -223,6 +287,7 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
     return () => { window.removeEventListener("keydown", k, true); unlock(); prev?.focus(); };
   }, [full]);
 
+  const pickedPoint = shapes.find((s) => s.id === picked && s.kind === "point");
   const pickColor = (c: string) => { setColor(c); if (picked) onShapes(shapes.map((s) => (s.id === picked ? { ...s, color: c } : s))); };
   const del = (id?: string) => { if (!id) return; onShapes(shapes.filter((s) => s.id !== id)); setPicked(undefined); };
 
@@ -266,8 +331,12 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
 
       <div className="mx-auto w-full" style={{ maxWidth: full ? "min(100%, calc((100dvh - 14rem) * 0.75))" : "26rem" }}>
         <FaceStage face={face} regions={regions} placedRegions={placedRegions} shapes={shapes} placedShapes={placedShapes}
-          interaction={{ mode, tool, color, onToggleRegion, onShapes, picked, onPick: setPicked }} />
+          interaction={{ mode, tool, color, onToggleRegion, onShapes, picked, onPick: (id, created) => { setPicked(id); setFresh(created ? id : undefined); } }} />
       </div>
+      {TOXIN_TOOLS && mode === "draw" && pickedPoint && (
+        <DoseEditor key={pickedPoint.id} focusOnMount={fresh === pickedPoint.id} n={shapes.indexOf(pickedPoint) + 1} dose={pickedPoint.dose} onDose={(d) => onShapes(setDose(shapes, pickedPoint.id, d))} />
+      )}
+      {TOXIN_TOOLS && <DoseSummary shapes={shapes} />}
       <p className="text-center text-xs text-ink-muted">
         {mode === "regions" ? "Toque nas regiões do rosto ou escolha pela lista." : "Desenhe os pontos de aplicação. Marcações brancas já estão em outros itens."}
       </p>

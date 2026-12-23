@@ -72,6 +72,27 @@ export interface HofShape {
   kind: "point" | "arrow" | "line";
   points: [number, number][];
   color?: string; // #rrggbb; sem cor usa o padrão do faceograma
+  /** Dose neste ponto, em unidades (toxina). Opcional; o total do item é a soma dos pontos com dose. */
+  dose?: number;
+}
+
+/** Diluição cadastrada pela clínica para uma marca: rótulo livre e volume de diluente em mL. Nada vem pronto. */
+export interface ToxinDilution { label: string; ml: number }
+
+/** Marca de toxina cadastrada pela clínica. Os números vêm da bula e só valem depois de conferidos por dentista (verifiedBy/At). */
+export interface ToxinBrand {
+  id: string;
+  name: string;
+  vialUnits: number; // unidades por frasco
+  dilutions: ToxinDilution[]; // 1 a 4
+  /** Quantas unidades desta marca equivalem a 1 unidade do protocolo da clínica (1 = iguais). */
+  unitFactor: number;
+  notes?: string;
+  verifiedBy?: string;
+  verifiedAt?: string; // ISO; preenchido pelo servidor
+  createdAt: string;
+  /** ISO da última edição de CONTEÚDO (números ou observações); conferir não muda. Serve para a conferência não valer sobre números que mudaram. */
+  updatedAt: string;
 }
 
 export type HofUnit = "U" | "mL" | "seringa";
@@ -575,6 +596,7 @@ export interface Db {
   /** Tabela odontograms ausente no banco (migration pendente): a tela desabilita o salvamento. */
   odontogramsUnavailable?: boolean;
   anamnesisTemplates: AnamnesisTemplate[];
+  toxinBrands: ToxinBrand[];
   postopTemplates: PostopTemplate[];
   postopRecords: PostopRecord[];
   anamnesisRecords: AnamnesisRecord[];

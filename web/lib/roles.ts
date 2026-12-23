@@ -6,7 +6,7 @@ export type Role = "owner" | "dentist" | "receptionist" | "finance";
 export const ROLE_LABEL: Record<Role, string> = { owner: "Dono", dentist: "Dentista", receptionist: "Recepção", finance: "Financeiro" };
 
 export const FINANCE_PATHS = ["/vendas", "/caixa", "/financeiro", "/convenios", "/indicadores"];
-const CLINICAL_PATHS = ["/plano", "/protese", "/estoque"];
+const CLINICAL_PATHS = ["/plano", "/protese", "/estoque", "/hof"];
 const SETTINGS_PATHS = ["/ajustes"];
 
 /** Rotas que exigem checagem de papel (o middleware só consulta o banco para elas). */

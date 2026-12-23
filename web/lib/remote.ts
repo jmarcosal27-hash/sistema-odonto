@@ -16,7 +16,7 @@ import type {
   PlanItem, Procedure, Profile, RecallState, RecallStatus, Treatment, TreatmentPlan, WaitlistEntry,
   CashMethod, CashMovement, CashReceiptMeta, CashDay, CommissionRule, CommissionPayout, CommissionPayoutItem,
   Opportunity, OpportunityEvent, SalesStage, Laboratory, ProsthesisEvent, ProsthesisJob, Professional, Room, TimeBlock, AppointmentProcedure,
-  PostopRecord, PostopTemplate,
+  PostopRecord, PostopTemplate, ToxinBrand,
 } from "./types";
 import { MAX_COMMENT } from "./types";
 import { BILLING_ENABLED } from "./billing";
@@ -24,6 +24,7 @@ import { ANAMNESE_V2_KEY, makeStamp, sameContent } from "./review";
 import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, sanitizeBlocks, type RecordInput, type TemplateInput } from "./postop-checks";
 import { POSOP_MODELOS } from "./content/posop-modelos";
 import { ANAMNESE_PADRAO_V2 } from "./content/anamnese-padrao";
+import { ERR_BRAND_CHANGED, ERR_BRAND_DUPLICATE, ERR_BRAND_NOT_FOUND, ERR_ONLY_CLINICAL, checkVerifier, nameTaken, sameNumbers, validateBrand, type BrandInput } from "./toxin-checks";
 import { normalizeQuestionText } from "./anamnesis-model";
 import { supabaseBrowser } from "./supabase/client";
 import { dateBR, todayISO, uid } from "./format";
@@ -175,7 +176,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR, invP, invL, invM, postopT, postopR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR, invP, invL, invM, postopT, postopR, toxinR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -216,6 +217,8 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       optional("inventory_products", [["name", true], ["id", true]]), optional("inventory_lots", [["created_at", true], ["id", true]]), optional("inventory_movements", [["created_at", true], ["id", true]]),
       // Orientações / pós-operatório (migration 20261229000001); sem a tabela, a lista vem vazia.
       optional("postop_templates", [["name", true], ["id", true]]), optional("postop_records", [["issued_on", false], ["created_at", false], ["id", true]]),
+      // Marcas de toxina (migration 20261230000001); sem a tabela, a lista vem vazia.
+      optional("toxin_brands", [["name", true], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -353,6 +356,12 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
     })),
     odontograms: Object.fromEntries((odoR as Row[]).map((r) => [r.patient_id as string, { teeth: (r.teeth as OdontogramTeeth) ?? {}, updatedAt: r.updated_at as string }])),
     odontogramsUnavailable: odoMissing,
+    toxinBrands: (toxinR as Row[]).map((r): ToxinBrand => ({
+      id: r.id as string, name: r.name as string, vialUnits: Number(r.vial_units), unitFactor: Number(r.unit_factor),
+      dilutions: Array.isArray(r.dilutions) ? (r.dilutions as Row[]).map((d) => ({ label: String(d.label ?? ""), ml: Number(d.ml) })) : [],
+      notes: s(r.notes), verifiedBy: s(r.verified_by), verifiedAt: s(r.verified_at), createdAt: r.created_at as string,
+      updatedAt: (r.updated_at as string) ?? (r.created_at as string),
+    })),
     postopTemplates: (postopT as Row[]).map((r): PostopTemplate => ({
       id: r.id as string, key: s(r.key), name: r.name as string, area: (r.area as string) ?? "", intro: (r.intro as string) ?? "",
       blocks: sanitizeBlocks(r.blocks), reviewedBy: s(r.reviewed_by), reviewedAt: s(r.reviewed_at), createdAt: r.created_at as string,
@@ -1233,6 +1242,54 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         guardWrite(); onlyClinical();
         if (ctx().db.postopRecords.find((x) => x.id === id)?.deliveredAt) throw new Error(ERR_DELIVERED_DELETE);
         const rows = await pq(ctx().sb.from("postop_records").delete().eq("id", id).select("id")) as Row[];
+        if (!rows.length) throw new Error(NO_ROWS);
+      }),
+    },
+
+    toxins: {
+      /** Cria ou edita uma marca. Mudar algum número (nome, frasco, diluições, fator) zera a conferência no banco; mudar só as observações não. */
+      saveBrand: (b: BrandInput) => run(async () => {
+        guardWrite();
+        if (ctx().session.role !== "owner" && ctx().session.role !== "dentist") throw new Error(ERR_ONLY_CLINICAL);
+        const { sb, session, db } = ctx();
+        const clean = validateBrand(b);
+        const list = db.toxinBrands ?? [];
+        const before = b.id ? list.find((x) => x.id === b.id) : undefined;
+        if (b.id && !before) throw new Error(ERR_BRAND_NOT_FOUND);
+        if (nameTaken(list, clean.name, before?.id)) throw new Error(ERR_BRAND_DUPLICATE);
+        const row = { name: clean.name, vial_units: clean.vialUnits, dilutions: clean.dilutions, unit_factor: clean.unitFactor, notes: clean.notes ?? null };
+        const dup = (e: { code?: string }) => e.code === "23505";
+        if (before) {
+          // Mudou número: manda o carimbo nulo SEMPRE (o gatilho do banco zera de qualquer jeito). Sem mudança de número, não mexe nas colunas de conferência.
+          const res = await sb.from("toxin_brands").update({ ...row, ...(sameNumbers(before, clean) ? {} : { verified_by: null, verified_at: null }) }).eq("id", before.id).select("id");
+          if (res.error) throw dup(res.error) ? new Error(ERR_BRAND_DUPLICATE) : missingSchema(res.error) ? new Error(MIGRATION_MSG) : friendly(res.error);
+          if (!res.data?.length) throw new Error(NO_ROWS);
+          return before.id;
+        }
+        const res = await sb.from("toxin_brands").insert({ clinic_id: session.clinicId, ...row }).select("id");
+        if (res.error) throw dup(res.error) ? new Error(ERR_BRAND_DUPLICATE) : missingSchema(res.error) ? new Error(MIGRATION_MSG) : friendly(res.error);
+        return (res.data as Row[])[0].id as string;
+      }),
+      /**
+       * Confere a marca. A data e o usuário são do servidor (gatilho); aqui só vai o nome digitado.
+       * Concorrência otimista: só confere se a marca ainda está como a tela mostrava (updated_at igual). Conferir não muda updated_at;
+       * qualquer mudança de números ou observações muda (gatilho), então 0 linhas = alguém editou no meio.
+       */
+      verifyBrand: (id: string, reviewer: string, expectedUpdatedAt: string) => run(async () => {
+        guardWrite();
+        if (ctx().session.role !== "owner" && ctx().session.role !== "dentist") throw new Error(ERR_ONLY_CLINICAL);
+        const by = checkVerifier(reviewer);
+        if (!expectedUpdatedAt) throw new Error(ERR_BRAND_CHANGED);
+        const rows = await pq(ctx().sb.from("toxin_brands").update({ verified_by: by, verified_at: new Date().toISOString() }).eq("id", id).eq("updated_at", expectedUpdatedAt).select("id")) as Row[];
+        if (!rows.length) {
+          await refresh().catch(() => undefined); // mostra a marca como está agora
+          throw new Error(ERR_BRAND_CHANGED);
+        }
+      }),
+      deleteBrand: (id: string) => run(async () => {
+        guardWrite();
+        if (ctx().session.role !== "owner" && ctx().session.role !== "dentist") throw new Error(ERR_ONLY_CLINICAL);
+        const rows = await pq(ctx().sb.from("toxin_brands").delete().eq("id", id).select("id")) as Row[];
         if (!rows.length) throw new Error(NO_ROWS);
       }),
     },
