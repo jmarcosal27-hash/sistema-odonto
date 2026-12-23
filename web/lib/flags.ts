@@ -7,4 +7,4 @@ export const ANAMNESE_V2 = true;
 export const ORIENTACOES = true;
 
 /** Ferramentas de toxina (calculadora, marcas conferidas, dose por ponto). Desligada até o dono testar e cadastrar suas marcas. */
-export const TOXIN_TOOLS = false;
+export const TOXIN_TOOLS = true;
