@@ -30,6 +30,11 @@ import { checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchCashed, batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
 import { buildSeed } from "./seed";
+import { makeStamp, reviewAfterSave, sameContent } from "./review";
+import { ERR_DELIVERED_DELETE, ERR_DELIVERED_EDIT, checkPostopRecord, checkPostopTemplate, type RecordInput, type TemplateInput } from "./postop-checks";
+import { POSOP_MODELOS } from "./content/posop-modelos";
+import { ANAMNESE_PADRAO_V2 } from "./content/anamnese-padrao";
+import { normalizeQuestionText } from "./anamnesis-model";
 import { MAX_DEMO_FILE_BYTES, checkFile, readAsDataUrl } from "./files";
 import { REMOTE, supabaseBrowser } from "./supabase/client";
 import { adjustablePriceIds, checkTreatmentInput, loadRemote, makeRemoteApi, type RemoteState, type TreatmentLogInput, type TreatmentLogResult } from "./remote";
@@ -689,7 +694,7 @@ const localApi = {
   },
 
   anamnesis: {
-    async saveTemplate(t: { id?: string; name: string; questions: AnamnesisQuestion[] }) {
+    async saveTemplate(t: { id?: string; name: string; questions: AnamnesisQuestion[]; reviewedBy?: string; reviewedAt?: string }) {
       commit((db) => {
         guard(db);
         const name = t.name.trim();
@@ -697,9 +702,35 @@ const localApi = {
         const questions = t.questions.filter((q) => q.text.trim()).map((q) => ({ ...q, text: q.text.trim() }));
         if (!questions.length) throw new Error("Adicione pelo menos uma pergunta.");
         const existing = t.id ? db.anamnesisTemplates.find((x) => x.id === t.id) : undefined;
-        if (existing) Object.assign(existing, { name, questions });
-        else db.anamnesisTemplates.push({ id: uid(), name, questions, createdAt: new Date().toISOString() });
+        if (existing) {
+          // Sem mudança de nome/perguntas a revisão fica; com mudança, volta a "não revisado". Só approveTemplate carimba.
+          const changed = !sameContent({ name: existing.name, questions: existing.questions }, { name, questions });
+          const stamp = reviewAfterSave(existing, changed);
+          delete existing.reviewedBy; delete existing.reviewedAt;
+          Object.assign(existing, { name, questions }, stamp);
+        } else db.anamnesisTemplates.push({ id: uid(), name, questions, createdAt: new Date().toISOString() });
       });
+    },
+    async approveTemplate(id: string, reviewer: string) {
+      commit((db) => {
+        guard(db);
+        const t = db.anamnesisTemplates.find((x) => x.id === id);
+        if (!t) throw new Error("Modelo não encontrado.");
+        Object.assign(t, makeStamp(reviewer, new Date().toISOString()));
+      });
+    },
+    /** Instala o "Anamnese padrão" (v2) sem revisão. Se já existe modelo com esse nome, devolve o id dele sem duplicar. */
+    async installV2(): Promise<string> {
+      let out = "";
+      commit((db) => {
+        guard(db);
+        const key = normalizeQuestionText(ANAMNESE_PADRAO_V2.name);
+        const found = db.anamnesisTemplates.find((x) => normalizeQuestionText(x.name) === key);
+        if (found) { out = found.id; return; }
+        out = uid();
+        db.anamnesisTemplates.push({ id: out, name: ANAMNESE_PADRAO_V2.name, questions: ANAMNESE_PADRAO_V2.questions.map((q) => ({ ...q, id: uid() })), createdAt: new Date().toISOString() });
+      });
+      return out;
     },
     async removeTemplate(id: string) {
       commit((db) => {
@@ -735,6 +766,98 @@ const localApi = {
         guard(db);
         if (db.anamnesisRecords.find((x) => x.id === id)?.status === "completed") throw new Error("Ficha concluída não pode ser excluída. Crie uma revisão.");
         db.anamnesisRecords = db.anamnesisRecords.filter((x) => x.id !== id);
+      });
+    },
+  },
+
+  postop: {
+    async seedHouseModels(): Promise<number> {
+      let n = 0;
+      commit((db) => {
+        guard(db);
+        db.postopTemplates ??= [];
+        const have = new Set(db.postopTemplates.map((t) => t.key).filter(Boolean));
+        for (const m of POSOP_MODELOS) {
+          if (have.has(m.key)) continue;
+          db.postopTemplates.push({ ...structuredClone(m), id: uid(), createdAt: new Date().toISOString() });
+          n++;
+        }
+      });
+      return n;
+    },
+    async saveTemplate(t: TemplateInput): Promise<string> {
+      let id = t.id ?? "";
+      commit((db) => {
+        guard(db);
+        db.postopTemplates ??= [];
+        const clean = checkPostopTemplate(t, uid);
+        const existing = t.id ? db.postopTemplates.find((x) => x.id === t.id) : undefined;
+        if (t.id && !existing) throw new Error("Modelo não encontrado.");
+        if (existing) {
+          const changed = !sameContent({ name: existing.name, area: existing.area, intro: existing.intro, blocks: existing.blocks }, clean);
+          const stamp = reviewAfterSave(existing, changed);
+          delete existing.reviewedBy; delete existing.reviewedAt;
+          Object.assign(existing, clean, stamp);
+        } else {
+          id = uid();
+          db.postopTemplates.push({ id, ...(t.key ? { key: t.key } : {}), ...clean, createdAt: new Date().toISOString() });
+        }
+      });
+      return id;
+    },
+    async approveTemplate(id: string, reviewer: string) {
+      commit((db) => {
+        guard(db);
+        const t = (db.postopTemplates ??= []).find((x) => x.id === id);
+        if (!t) throw new Error("Modelo não encontrado.");
+        Object.assign(t, makeStamp(reviewer, new Date().toISOString()));
+      });
+    },
+    async deleteTemplate(id: string) {
+      commit((db) => {
+        guard(db);
+        db.postopTemplates = (db.postopTemplates ?? []).filter((x) => x.id !== id);
+        // O documento guarda cópia do texto: só perde o vínculo, nunca o conteúdo (igual ao ON DELETE SET NULL do banco).
+        (db.postopRecords ??= []).forEach((r) => { if (r.templateId === id) delete r.templateId; });
+      });
+    },
+    /** Upsert de RASCUNHO. Recusa documento já entregue. */
+    async saveRecord(r: RecordInput): Promise<string> {
+      let id = r.id ?? "";
+      commit((db) => {
+        guard(db);
+        const records = (db.postopRecords ??= []);
+        const clean = checkPostopRecord(r, uid);
+        if (!db.patients.some((p) => p.id === clean.patientId)) throw new Error("Paciente não encontrado.");
+        const existing = r.id ? records.find((x) => x.id === r.id) : undefined;
+        if (r.id && !existing) throw new Error("Orientação não encontrada.");
+        if (existing) {
+          if (existing.deliveredAt) throw new Error(ERR_DELIVERED_EDIT);
+          if (existing.patientId !== clean.patientId) throw new Error("Clínica e paciente da orientação não podem ser trocados.");
+          for (const k of ["templateId", "medication", "returnOn", "returnTime", "appointmentId", "note", "professionalName"] as const) delete existing[k];
+          Object.assign(existing, clean);
+        } else {
+          id = uid();
+          records.push({ ...clean, id, createdAt: new Date().toISOString() });
+        }
+      });
+      return id;
+    },
+    async deliverRecord(id: string) {
+      commit((db) => {
+        guard(db);
+        const r = (db.postopRecords ??= []).find((x) => x.id === id);
+        if (!r) throw new Error("Orientação não encontrada.");
+        if (r.deliveredAt) throw new Error(ERR_DELIVERED_EDIT);
+        r.deliveredAt = new Date().toISOString();
+      });
+    },
+    async deleteRecord(id: string) {
+      commit((db) => {
+        guard(db);
+        const r = (db.postopRecords ??= []).find((x) => x.id === id);
+        if (r?.deliveredAt) throw new Error(ERR_DELIVERED_DELETE);
+        db.postopRecords = db.postopRecords.filter((x) => x.id !== id);
       });
     },
   },
@@ -1422,6 +1545,7 @@ export const api: typeof localApi = remoteApi ? {
   customDocuments: remoteApi.customDocuments,
   patientFiles: remoteApi.patientFiles,
   anamnesis: remoteApi.anamnesis,
+  postop: remoteApi.postop,
   catalog: remoteApi.catalog,
   account: {
     updateProfile: remoteApi.account.updateProfile,
