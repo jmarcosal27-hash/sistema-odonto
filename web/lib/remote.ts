@@ -11,7 +11,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
-  AnamnesisAnswer, AnamnesisQuestion, AnamnesisRecord, AnamnesisTemplate, Certificate, ClinicalNote, CustomDocument, Medication, PatientFile, Prescription, PrescriptionItem, PrescriptionTemplate,
+  HofRecord, HofMap, AnamnesisAnswer, AnamnesisQuestion, AnamnesisRecord, AnamnesisTemplate, Certificate, ClinicalNote, CustomDocument, Medication, PatientFile, Prescription, PrescriptionItem, PrescriptionTemplate,
   Appointment, Budget, Db, Expense, Installment, MessageTemplate, Patient, PatientEvent, PaymentMethod,
   PlanItem, Procedure, Profile, RecallState, RecallStatus, Treatment, TreatmentPlan, WaitlistEntry,
   CashMethod, CashMovement, CashReceiptMeta, CashDay, CommissionRule, CommissionPayout, CommissionPayoutItem,
@@ -32,7 +32,7 @@ import { cleanTeeth, ODONTOGRAM_NOTE_PREFIX, odontogramNoteBody } from "./odonto
 import { BASE_PROCEDURES, HOF_SPECIALTY_ID, hasUnanswered } from "./catalog";
 import { HOF_ENABLED } from "./flags";
 import { normalizeJob, normalizeLab, type JobInput } from "./prosthesis";
-import { checkHofItem } from "./hof";
+import { checkHofItem, cleanMarks } from "./hof";
 import { baseProcedureName, checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
 import { normName } from "./convenios-presets";
@@ -176,7 +176,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
   });
 
   let odoMissing = false;
-  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR, invP, invL, invM, postopT, postopR, toxinR] =
+  const [clinic, grants, patients, events, custom, settings, plans, items, budgets, inst, treatments, expenses, appts, templates, waitlist, recall, notes, anaTemplates, anaRecords, meds, rxs, rxItems, rxTemplates, certs, customDocs, files, stages, opps, oppEvents, goals, labs, pjobs, pevents, pros, tblocks, cmov, crec, cdays, crules, cpay, cpitems, insR, insPR, bbR, biR, odoR, roomR, holR, entR, chgR, invP, invL, invM, postopT, postopR, toxinR, hofMapR, hofRecR] =
     await Promise.all([
       q(sb.from("clinics").select("*").eq("id", c).single()), by("access_grants", [["expires_at", false], ["id", true]]),
       by("patients"), by("patient_events"), by("custom_procedures"), by("procedure_settings", [["procedure_id", true]]),
@@ -218,7 +218,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       // Orientações / pós-operatório (migration 20261229000001); sem a tabela, a lista vem vazia.
       optional("postop_templates", [["name", true], ["id", true]]), optional("postop_records", [["issued_on", false], ["created_at", false], ["id", true]]),
       // Marcas de toxina (migration 20261230000001); sem a tabela, a lista vem vazia.
-      optional("toxin_brands", [["name", true], ["id", true]]),
+      optional("toxin_brands", [["name", true], ["id", true]]), optional("hof_maps", [["created_at", false], ["id", true]]), optional("hof_records", [["created_at", false], ["id", true]]),
     ]);
   const cl = clinic as Row;
   const g = (grants as Row[])[0];
@@ -231,6 +231,7 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
       phase: r.phase as PlanItem["phase"], priceCents: (r.price_cents as number) ?? undefined, quantity: r.quantity as number,
       ...(r.hof ? {
         hof: true, hofFace: (r.hof_face as PlanItem["hofFace"]) ?? undefined, hofRegions: (r.hof_regions as string[]) ?? [],
+        hofPhotoId: (r.hof_photo_id as string | null) ?? undefined,
         hofMarks: (r.hof_marks as PlanItem["hofMarks"]) ?? [], productAmount: r.product_amount === null ? undefined : Number(r.product_amount),
         productUnit: (r.product_unit as PlanItem["productUnit"]) ?? undefined, dentistName: s(r.dentist_name),
       } : {}),
@@ -356,6 +357,13 @@ export async function loadRemote(sb: SupabaseClient = supabaseBrowser(), fast = 
     })),
     odontograms: Object.fromEntries((odoR as Row[]).map((r) => [r.patient_id as string, { teeth: (r.teeth as OdontogramTeeth) ?? {}, updatedAt: r.updated_at as string }])),
     odontogramsUnavailable: odoMissing,
+    hofRecords: (hofRecR as Row[]).map((r): HofRecord => ({ id: r.id as string, kind: r.kind as HofRecord["kind"], data: (r.data as HofRecord["data"]) ?? {}, createdAt: r.created_at as string })),
+    hofMaps: (hofMapR as Row[]).map((r): HofMap => ({
+      id: r.id as string, patientId: r.patient_id as string, appliedOn: r.applied_on as string, brand: r.brand as string,
+      vialUnits: Number(r.vial_units), recon: r.recon as HofMap["recon"], syringeMl: Number(r.syringe_ml), syringeMarks: Number(r.syringe_marks),
+      face: r.face as HofMap["face"], photoId: (r.photo_id as string | null) ?? undefined, points: (r.points as HofMap["points"]) ?? [],
+      note: (r.note as string | null) ?? undefined, createdAt: r.created_at as string,
+    })),
     toxinBrands: (toxinR as Row[]).map((r): ToxinBrand => ({
       id: r.id as string, name: r.name as string, vialUnits: Number(r.vial_units), unitFactor: Number(r.unit_factor),
       dilutions: Array.isArray(r.dilutions) ? (r.dilutions as Row[]).map((d) => ({ label: String(d.label ?? ""), ml: Number(d.ml) })) : [],
@@ -555,7 +563,7 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
           p_discount: p.discountCents ?? 0, p_methods: p.paymentMethods ?? [], p_notes: p.notes ?? null,
           p_items: p.items.map(checkHofItem).map((i) => ({ tooth: i.tooth ?? null, region: i.region ?? null, conditions: i.conditions, procedure_id: i.procedureId ?? null,
             procedure_name: i.procedureName ?? null, phase: i.phase, price_cents: i.priceCents ?? null, quantity: i.quantity ?? 1,
-            ...(i.hof ? { hof: true, hof_face: i.hofFace, hof_regions: i.hofRegions, hof_marks: i.hofMarks, product_amount: i.productAmount ?? null,
+            ...(i.hof ? { hof: true, hof_face: i.hofFace, hof_regions: i.hofRegions, hof_marks: i.hofMarks, hof_photo_id: i.hofPhotoId ?? null, product_amount: i.productAmount ?? null,
               product_unit: i.productUnit ?? null, dentist_name: i.dentistName ?? null } : {}) })),
         }))) as string;
       }),
@@ -1393,6 +1401,33 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
       }),
     },
 
+    hofRecords: {
+      add: (kind: HofRecord["kind"], data: HofRecord["data"]) => run(async () => {
+        guardWrite(); onlyClinical();
+        const { sb, session } = ctx();
+        await pq(sb.from("hof_records").insert({ clinic_id: session.clinicId, kind, data }));
+      }),
+      remove: (id: string) => run(async () => {
+        guardWrite(); onlyClinical();
+        const rows = await pq(ctx().sb.from("hof_records").delete().eq("id", id).select("id")) as Row[];
+        if (!rows.length) throw new Error(NO_ROWS);
+      }),
+    },
+
+    hofMaps: {
+      save: (m: Omit<HofMap, "id" | "createdAt">) => run(async () => {
+        guardWrite(); onlyClinical();
+        const { sb, session } = ctx();
+        await pq(sb.from("hof_maps").insert({ clinic_id: session.clinicId, patient_id: m.patientId, applied_on: m.appliedOn, brand: m.brand, vial_units: m.vialUnits,
+          recon: m.recon, syringe_ml: m.syringeMl, syringe_marks: m.syringeMarks, face: m.face, photo_id: m.photoId ?? null, points: cleanMarks(m.points), note: m.note ?? null }));
+      }),
+      remove: (id: string) => run(async () => {
+        guardWrite(); onlyClinical();
+        const rows = await pq(ctx().sb.from("hof_maps").delete().eq("id", id).select("id")) as Row[];
+        if (!rows.length) throw new Error(NO_ROWS);
+      }),
+    },
+
     // Bucket privado "patient-files"; caminho <clinica>/<paciente>/<uuid>.<ext>. Se a linha falhar, o objeto é desfeito.
     patientFiles: {
       add: (patientId: string, file: File) => run(async () => {
@@ -1401,8 +1436,9 @@ export function makeRemoteApi(ctx: () => { sb: SupabaseClient; session: Session;
         const path = `${session.clinicId}/${patientId}/${crypto.randomUUID()}.${EXT[mime]}`;
         const up = await sb.storage.from("patient-files").upload(path, file, { contentType: mime, upsert: false });
         if (up.error) throw friendly(up.error);
-        const ins = await sb.from("patient_files").insert({ clinic_id: session.clinicId, patient_id: patientId, name: file.name.slice(0, 200), mime, size_bytes: file.size, storage_path: path });
+        const ins = await sb.from("patient_files").insert({ clinic_id: session.clinicId, patient_id: patientId, name: file.name.slice(0, 200), mime, size_bytes: file.size, storage_path: path }).select("id").single();
         if (ins.error) { await sb.storage.from("patient-files").remove([path]); throw friendly(ins.error); }
+        return ins.data.id as string;
       }),
       // Apaga o objeto ANTES da linha: a política do storage consulta a linha para saber quem enviou.
       remove: (id: string) => run(async () => {

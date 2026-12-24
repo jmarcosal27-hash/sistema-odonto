@@ -7,6 +7,8 @@ import { ANAMNESIS_CHOICES, choiceOf } from "@/lib/catalog";
 import { buildSummary, groupBySection, templateReviewState } from "@/lib/anamnesis-model";
 import { revisionNumber } from "@/lib/anamnesis-links";
 import { ANAMNESE_AVISO_DADOS, ANAMNESE_DECLARACAO } from "@/lib/content/anamnese-padrao";
+import { api } from "@/lib/store";
+import { signatureName } from "@/lib/hof-map";
 import type { AnamnesisQuestion, AnamnesisRecord, AnamnesisSummaryKey, AnamnesisTemplate, Db, Patient } from "@/lib/types";
 
 type Props = { db: Db; patient: Patient } & (
@@ -52,6 +54,9 @@ export function AnamnesisSheet(props: Props) {
   }, []);
   const blank = mode === "blank";
   const record = props.record;
+  const signatureId = record ? db.patientFiles.find((f) => f.patientId === patient.id && f.name === signatureName(record.id))?.id : undefined;
+  const [signature, setSignature] = useState<string>();
+  useEffect(() => { if (signatureId) api.patientFiles.url(signatureId).then(setSignature, () => setSignature(undefined)); }, [signatureId]);
   const template = blank ? props.template : db.anamnesisTemplates.find((t) => t.id === record!.templateId);
   const templateName = blank ? props.template.name : record!.templateName;
   const color = db.profile.pdfColor ?? "var(--brand)";
@@ -196,11 +201,12 @@ export function AnamnesisSheet(props: Props) {
               </section>
 
               <section className="mt-4">
-                <p className="mb-6"><b>Data e hora da coleta:</b>{" "}
+                <p className={signature ? "mb-16" : "mb-6"}><b>Data e hora da coleta:</b>{" "}
                   {collectedAt ? `${dateBR(collectedAt)}${timeBR(collectedAt) ? ` às ${timeBR(collectedAt)}` : ""}` : "____/____/________ às ____:____"}
                 </p>
                 <div className="grid grid-cols-2 gap-10 text-center">
-                  <div className="border-t border-ink pt-1">{blank ? "Paciente ou responsável" : `${patient.fullName} (paciente ou responsável)`}</div>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- assinatura pequena, link temporário */}
+                  <div className="relative border-t border-ink pt-1">{signature && <img src={signature} alt="Assinatura feita na tela" className="absolute inset-x-0 bottom-full mx-auto h-14 object-contain" />}{blank ? "Paciente ou responsável" : `${patient.fullName} (paciente ou responsável)`}</div>
                   <div className="border-t border-ink pt-1">{proName}{cro && <><br />{cro}</>}</div>
                 </div>
               </section>

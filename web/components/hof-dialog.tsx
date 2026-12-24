@@ -13,8 +13,8 @@ import { Button, Field, Input, Modal, Select } from "./ui";
 const asMoney = (c: number | undefined) => (c === undefined ? "" : (c / 100).toFixed(2).replace(".", ","));
 
 /** Dados do item de HOF; as regiões e o desenho vêm do faceograma. */
-export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
-  db: Db; open: boolean; onClose: () => void; face: HofFace; regions: string[]; marks: HofShape[]; onAdd: (item: PlanItem) => void;
+export function HofDialog({ db, open, onClose, face, photoId, regions, marks, onAdd }: {
+  db: Db; open: boolean; onClose: () => void; face: HofFace; photoId?: string; regions: string[]; marks: HofShape[]; onAdd: (item: PlanItem) => void;
 }) {
   const procs = allProcedures(db).filter((p) => p.specialtyId === HOF_SPECIALTY_ID);
   const priceOf = (id: string) => { const p = procs.find((x) => x.id === id); return db.prices[id] ?? (p ? HOF_SUGGESTED_PRICES[p.name] : undefined); };
@@ -30,7 +30,7 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
   const hasAmount = sumMode || amount.trim() !== "";
   const amountOk = sumMode || !hasAmount || (Number.isFinite(amountN) && amountN > 0 && amountN <= 9999);
   const proc = procs.find((p) => p.id === procId);
-  const ready = !!proc && regions.length > 0 && amountOk;
+  const ready = !!proc && (regions.length > 0 || marks.length > 0) && amountOk;
 
   const choose = (id: string) => { setProcId(id); setPrice(asMoney(priceOf(id))); };
   const [tried, setTried] = useState(false);
@@ -38,22 +38,22 @@ export function HofDialog({ db, open, onClose, face, regions, marks, onAdd }: {
     setTried(true);
     if (!proc || !ready) return;
     onAdd({
-      id: uid(), hof: true, hofFace: face, hofRegions: regions, hofMarks: marks, conditions: [], procedureId: proc.id, procedureName: proc.name,
+      id: uid(), hof: true, hofFace: face, hofPhotoId: photoId, hofRegions: regions, hofMarks: marks, conditions: [], procedureId: proc.id, procedureName: proc.name,
       phase: "esthetic", priceCents: parseMoney(price), quantity: 1, dentistName: dentist.trim() || undefined,
       ...(hasAmount ? { productAmount: Math.round(amountN * 100) / 100, productUnit: sumMode ? "U" as const : unit } : {}),
     });
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Procedimento de HOF" subtitle="Região e desenho vêm do faceograma; aqui entram produto, valor e profissional."
+    <Modal open={open} onClose={onClose} title="Procedimento de HOF" subtitle="Os pontos vêm do faceograma; aqui entram produto, valor e profissional."
       footer={<><Button variant="ghost" onClick={onClose}>Fechar</Button><Button onClick={add}>Adicionar ao plano</Button></>}>
       <div className="space-y-4">
         <Field label="Procedimento" error={tried && !proc ? "Escolha um procedimento." : undefined}>{(id) => <Select id={id} value={procId} onChange={(e) => choose(e.target.value)}>{procs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}</Field>
         <div>
-          <p className="mb-1.5 text-sm font-semibold">Região(ões)</p>
-          {regions.length
-            ? <p className="text-sm">{regions.map(hofRegionLabel).join(", ")}{marks.length ? ` · ${marks.length} ${marks.length === 1 ? "marcação" : "marcações"} no desenho` : ""}</p>
-            : <p role="alert" className="text-sm font-semibold text-danger">Feche e escolha ao menos uma região no faceograma.</p>}
+          <p className="mb-1.5 text-sm font-semibold">Marcado no rosto</p>
+          {regions.length || marks.length
+            ? <p className="text-sm">{[regions.map(hofRegionLabel).join(", "), marks.length ? `${marks.length} ${marks.length === 1 ? "marcação" : "marcações"}` : ""].filter(Boolean).join(" · ")}</p>
+            : <p role="alert" className="text-sm font-semibold text-danger">Feche e marque ao menos um ponto no rosto.</p>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Quantidade de produto" error={amountOk ? undefined : "Use um número entre 0 e 9999."} hint={sumMode ? "Soma das doses dos pontos" : "Opcional. Ex.: 20 U de toxina, 1 mL de preenchedor."}>

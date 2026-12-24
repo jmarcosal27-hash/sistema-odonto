@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { BILLING_ENABLED } from "./billing";
-import type {
+import type { HofRecord, HofMap,
   AnamnesisAnswer, AnamnesisQuestion, Certificate, ClinicalNote, CustomDocument, OdontogramTeeth, Medication, Prescription, PrescriptionItem, PrescriptionTemplate, Room,
   Appointment, Db, Expense, Installment, Patient, PatientEvent, PaymentMethod, PlanItem,
   Procedure, Profile, RecallStatus, CashMethod, CashMovement, CommissionPayoutItem, CommissionRule, Treatment, TreatmentPlan, MessageTemplate, WaitlistEntry, Opportunity, ProsthesisJob, Professional,
@@ -24,7 +24,7 @@ import { checkHoliday } from "./holidays";
 import { checkEntry, type EntryDraft } from "./agenda-entries";
 import { detectReschedule } from "./reschedules";
 import { checkLot, checkStockMove, lotBalance, type MovementKind } from "./inventory";
-import { checkHofItem } from "./hof";
+import { checkHofItem, cleanMarks } from "./hof";
 import { cleanTeeth, findOdontogramNote, odontogramNoteBody } from "./odontogram";
 import { checkMovement, checkRule, sameRuleKey } from "./cash";
 import { batchCashed, batchStatus, checkItemAmounts, itemStatus, itemsFromTreatments, expectedPayment, normalizeInsurer, eligibleTreatments, type InsurerInput } from "./convenios";
@@ -89,6 +89,8 @@ function migrate(db: Db): Db {
   db.certificates ??= [];
   db.customDocuments ??= [];
   db.patientFiles ??= [];
+  db.hofMaps ??= [];
+  db.hofRecords ??= [];
   // v6: fichas de anamnese antigas passam a concluídas (imutáveis); correção vira revisão
   db.anamnesisRecords.forEach((r) => { if (!r.status) { r.status = "completed"; r.completedAt ??= r.createdAt; } });
   // v7: itens de HOF (campos opcionais em PlanItem); planos e orçamentos antigos seguem como estão, sem perda
@@ -1060,17 +1062,39 @@ const localApi = {
     async remove(id: string) { commit((db) => { guard(db); db.customDocuments = db.customDocuments.filter((x) => x.id !== id); }); },
   },
 
+  hofRecords: {
+    async add(kind: HofRecord["kind"], data: HofRecord["data"]) {
+      commit((db) => { guard(db); (db.hofRecords ??= []).push({ id: uid(), kind, data, createdAt: new Date().toISOString() }); });
+    },
+    async remove(id: string) { commit((db) => { guard(db); db.hofRecords = (db.hofRecords ?? []).filter((x) => x.id !== id); }); },
+  },
+
+  hofMaps: {
+    async save(m: Omit<HofMap, "id" | "createdAt">) {
+      commit((db) => {
+        guard(db);
+        if (!db.patients.some((p) => p.id === m.patientId)) throw new Error("Paciente não encontrado.");
+        const points = cleanMarks(m.points);
+        if (!points.length) throw new Error("Marque ao menos um ponto.");
+        (db.hofMaps ??= []).push({ ...m, points, id: uid(), createdAt: new Date().toISOString() });
+      });
+    },
+    async remove(id: string) { commit((db) => { guard(db); db.hofMaps = (db.hofMaps ?? []).filter((x) => x.id !== id); }); },
+  },
+
   patientFiles: {
     // shortcut: na demonstração o arquivo vai inteiro para o localStorage (limite de 1 MB; storage cheio falha em silêncio, como o resto da camada falsa); na nuvem vai para o storage privado.
     async add(patientId: string, file: File) {
       guard(load());
       const mime = checkFile(file, MAX_DEMO_FILE_BYTES);
       const dataUrl = await readAsDataUrl(file);
+      const id = uid();
       commit((db) => {
         guard(db);
         if (!db.patients.some((p) => p.id === patientId)) throw new Error("Paciente não encontrado.");
-        db.patientFiles.push({ id: uid(), patientId, name: file.name.slice(0, 200), mime, sizeBytes: file.size, createdAt: new Date().toISOString(), dataUrl });
+        db.patientFiles.push({ id, patientId, name: file.name.slice(0, 200), mime, sizeBytes: file.size, createdAt: new Date().toISOString(), dataUrl });
       });
+      return id;
     },
     async remove(id: string) { commit((db) => { guard(db); db.patientFiles = db.patientFiles.filter((x) => x.id !== id); }); },
     async url(id: string): Promise<string> {
@@ -1604,6 +1628,8 @@ export const api: typeof localApi = remoteApi ? {
   certificates: remoteApi.certificates,
   customDocuments: remoteApi.customDocuments,
   patientFiles: remoteApi.patientFiles,
+  hofMaps: remoteApi.hofMaps,
+  hofRecords: remoteApi.hofRecords,
   anamnesis: remoteApi.anamnesis,
   postop: remoteApi.postop,
   toxins: remoteApi.toxins,

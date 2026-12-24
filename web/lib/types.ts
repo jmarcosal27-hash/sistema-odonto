@@ -105,6 +105,7 @@ export interface PlanItem {
   hofFace?: HofFace;
   hofRegions?: string[]; // ids de HOF_REGIONS
   hofMarks?: HofShape[];
+  hofPhotoId?: string; // foto do paciente (patient_files) sob as marcações
   productAmount?: number;
   productUnit?: HofUnit;
   dentistName?: string;
@@ -430,6 +431,31 @@ export interface CustomDocument extends ProfessionalSnapshot {
 export const FILE_MIMES = ["image/png", "image/jpeg", "image/webp", "application/pdf"] as const;
 
 /** Arquivo do paciente. Na nuvem o conteúdo fica no storage privado; na demonstração, em `dataUrl`. */
+/** Frasco aberto, geladeira ou temperatura (os campos de `data` dependem do `kind`; ver lib/hof-records.ts). */
+export interface HofRecord {
+  id: string;
+  kind: "vial" | "fridge" | "temp";
+  data: Record<string, string | number>;
+  createdAt: string;
+}
+
+/** Mapa de aplicação de toxina (doses em unidades padrão). */
+export interface HofMap {
+  id: string;
+  patientId: string;
+  appliedOn: string; // yyyy-mm-dd
+  brand: string;
+  vialUnits: number;
+  recon: "seca" | "molhada";
+  syringeMl: number;
+  syringeMarks: number;
+  face: HofFace;
+  photoId?: string;
+  points: HofShape[];
+  note?: string;
+  createdAt: string;
+}
+
 export interface PatientFile {
   id: string;
   patientId: string;
@@ -606,6 +632,8 @@ export interface Db {
   certificates: Certificate[];
   customDocuments: CustomDocument[];
   patientFiles: PatientFile[];
+  hofMaps?: HofMap[];
+  hofRecords?: HofRecord[];
   salesStages: SalesStage[];
   opportunities: Opportunity[];
   opportunityEvents: OpportunityEvent[];

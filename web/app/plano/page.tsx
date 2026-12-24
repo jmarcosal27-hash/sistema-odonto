@@ -14,6 +14,7 @@ import { ToothDialog } from "@/components/tooth-dialog";
 import { HofFaceogram } from "@/components/hof-faceogram";
 import { HofDialog } from "@/components/hof-dialog";
 import { hofRegionLabel, productText, doseSummary } from "@/lib/hof";
+import { prepareFacePhoto } from "@/lib/face-photo";
 import { HOF_ENABLED, TOXIN_TOOLS } from "@/lib/flags";
 import { PatientPicker } from "@/components/patient-picker";
 import { PatientForm } from "@/components/patient-form";
@@ -54,6 +55,9 @@ function PlanEditor() {
   const [hofRegions, setHofRegions] = useState<string[]>([]);
   const [hofShapes, setHofShapes] = useState<HofShape[]>([]);
   const [hofDialog, setHofDialog] = useState(false);
+  // Foto do faceograma: o id vai no item; a url local evita depender do link temporário do storage.
+  const [hofPhoto, setHofPhoto] = useState<{ id: string; url: string }>();
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const patient = db?.patients.find((p) => p.id === patientId);
   const saved = patientId ? db?.odontograms?.[patientId] : undefined;
@@ -115,7 +119,30 @@ function PlanEditor() {
   };
   const pickPatient = async (id: string | undefined) => {
     if (id !== patientId && !(await saveMarks())) return; // não perde marcas ao trocar de paciente
+    if (id !== patientId) {
+      if (items.some((i) => i.hofPhotoId) && !(await ask({ title: "Trocar de paciente?", body: "Os itens de HOF marcados sobre a foto deste paciente saem do plano.", confirmLabel: "Trocar", danger: true }))) return;
+      setItems((xs) => xs.filter((x) => !x.hofPhotoId));
+      if (hofPhoto) setHofShapes([]);
+      setHofPhoto(undefined);
+    }
     setPatientId(id);
+  };
+  /** Marcações só fazem sentido sobre a imagem em que foram feitas: trocar a imagem apaga as ainda não adicionadas. */
+  const confirmNewImage = async () => {
+    if (hofShapes.length && !(await ask({ title: "Trocar a imagem do rosto?", body: "As marcações que ainda não foram adicionadas ao plano serão apagadas.", confirmLabel: "Trocar", danger: true }))) return false;
+    setHofShapes([]);
+    return true;
+  };
+  const sendPhoto = async (file: File) => {
+    if (!patientId || !(await confirmNewImage())) return;
+    setPhotoBusy(true);
+    await run(async () => {
+      const photo = await prepareFacePhoto(file, `Foto HOF ${dateBR(new Date().toISOString()).replaceAll("/", "-")}.jpg`);
+      const id = await api.patientFiles.add(patientId, photo);
+      setHofPhoto({ id, url: URL.createObjectURL(photo) });
+      return true;
+    });
+    setPhotoBusy(false);
   };
   const updateItem = (id: string, patch: Partial<PlanItem>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
@@ -128,7 +155,7 @@ function PlanEditor() {
       return api.budgetsFromPlan.createBudget({ patientId, kind, validityDays: 30, items, discountCents, paymentMethods: methods, notes: notes || undefined });
     }, "Orçamento gerado.");
     setSaving(false);
-    if (budgetId) { setItems([]); setDraft(null); setDiscount(""); setNotes(""); router.push(`/orcamentos?abrir=${budgetId}`); }
+    if (budgetId) { setItems([]); setDraft(null); setHofPhoto(undefined); setDiscount(""); setNotes(""); router.push(`/orcamentos?abrir=${budgetId}`); }
   };
 
   return (
@@ -138,7 +165,7 @@ function PlanEditor() {
           <span className="text-xs font-medium text-ink-muted">Dentição</span>
           <Segmented label="Dentição" value={hofTab ? "hof" : kind}
             onChange={(v) => { if (v === "hof") { setHofTab(true); return; } setHofTab(false); setKind(v); setRegion("all"); }}
-            options={[{ value: "adult", label: "Permanentes" }, { value: "child", label: "Decíduos" }, ...(HOF_ENABLED ? [{ value: "hof" as const, label: "HOF" }] : [])]} />
+            options={[{ value: "adult", label: "Permanentes" }, { value: "child", label: "Decíduos" }, ...(HOF_ENABLED && !TOXIN_TOOLS ? [{ value: "hof" as const, label: "HOF" }] : [])]} />
         </div>
         <PatientPicker patients={activePatients(db)} value={patientId} onChange={pickPatient} onCreate={(name) => setNewPatient(name)} invalid={tried && !patientId} />
         {patient && <p className="text-xs text-ink-muted md:pb-3">{age(patient.birthDate) !== undefined ? `${age(patient.birthDate)} anos · ` : ""}{patient.phone ?? "sem telefone"}</p>}
@@ -150,16 +177,18 @@ function PlanEditor() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-semibold">Faceograma (HOF)</h2>
-              <p className="text-xs text-ink-muted">Escolha as regiões, desenhe os pontos de aplicação e adicione o procedimento.</p>
+              <p className="text-xs text-ink-muted">Use a foto do paciente, marque os pontos de aplicação e adicione o procedimento.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {TOXIN_TOOLS && <a href="/hof/calculadora" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-brand hover:bg-brand-soft sm:min-h-9">Calculadora de toxina<span className="sr-only"> (abre em nova aba)</span></a>}
-              <Button size="sm" disabled={!hofRegions.length} onClick={() => setHofDialog(true)}><Plus className="size-4" />Adicionar procedimento</Button>
+              <Button size="sm" disabled={(!hofRegions.length && !hofShapes.length) || photoBusy} onClick={() => setHofDialog(true)}><Plus className="size-4" />Adicionar procedimento</Button>
+              {!hofRegions.length && !hofShapes.length && <p className="basis-full text-right text-xs text-ink-muted">Marque um ponto no rosto para liberar.</p>}
             </div>
           </div>
           <HofFaceogram face={hofFace} onFace={setHofFace} regions={hofRegions} shapes={hofShapes} onShapes={setHofShapes}
             onToggleRegion={(id) => setHofRegions((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))}
-            placedRegions={items.filter((i) => i.hof).flatMap((i) => i.hofRegions ?? [])} placedShapes={items.filter((i) => i.hof).flatMap((i) => i.hofMarks ?? [])} />
+            placedShapes={items.filter((i) => i.hof && i.hofPhotoId === hofPhoto?.id).flatMap((i) => i.hofMarks ?? [])}
+            photo={{ url: hofPhoto?.url, hasPatient: !!patientId, busy: photoBusy, onFile: (f) => void sendPhoto(f), onRemove: () => void confirmNewImage().then((ok) => { if (ok) setHofPhoto(undefined); }) }} />
         </Card>
       ) : (
       <Card>
@@ -202,7 +231,7 @@ function PlanEditor() {
           <h2 id="itens" className="font-semibold">Itens do plano</h2>
           <div className="flex gap-2">
             <Button variant="soft" size="sm" onClick={() => openTooth(undefined)}><Plus className="size-4" />Item sem dente</Button>
-            {dirty && <Button variant="secondary" size="sm" onClick={async () => { if (await confirmClear()) { setItems([]); setDraft(null); } }}><Trash2 className="size-4" />Limpar</Button>}
+            {dirty && <Button variant="secondary" size="sm" onClick={async () => { if (await confirmClear()) { setItems([]); setDraft(null); setHofPhoto(undefined); } }}><Trash2 className="size-4" />Limpar</Button>}
           </div>
         </div>
         {!items.length && <Card><Empty title="Nenhum item ainda" body="Clique num dente do odontograma para registrar o que encontrou e escolher o tratamento." /></Card>}
@@ -278,7 +307,7 @@ function PlanEditor() {
         onAdd={(item) => { setItems((xs) => [...xs, item]); setDialog(false); void saveMarks(); }}
       />
       {HOF_ENABLED && hofDialog && (
-        <HofDialog db={db} open onClose={() => setHofDialog(false)} face={hofFace} regions={hofRegions} marks={hofShapes}
+        <HofDialog db={db} open onClose={() => setHofDialog(false)} photoId={hofPhoto?.id} face={hofFace} regions={hofRegions} marks={hofShapes}
           onAdd={(item) => { setItems((xs) => [...xs, item]); setHofRegions([]); setHofShapes([]); setHofDialog(false); }} />
       )}
       {newPatient !== null && (

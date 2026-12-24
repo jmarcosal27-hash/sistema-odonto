@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Boxes, LayoutGrid, Stethoscope, FileText, ClipboardCheck, Users, CalendarDays, BarChart3, Tags,
-  Settings, CircleHelp, Search, Sun, Moon, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard,
+  Settings, CircleHelp, Search, Sun, Moon, Menu, X, LogOut, TrendingUp, Handshake, FlaskConical, Wallet, IdCard, Syringe,
 } from "lucide-react";
 import { cx, hasOpenModal, lockBodyScroll } from "./ui";
 import { ToastProvider } from "./toast";
@@ -19,6 +19,7 @@ import { CreateClinic } from "./create-clinic";
 import { CommandPalette } from "./command-palette";
 import { ConfirmHost } from "./confirm";
 import { Logo, LogoIcon } from "./logo";
+import { TOXIN_TOOLS } from "@/lib/flags";
 
 // `sub` = item recuado sob o anterior. Grupos por área de trabalho; o papel (clinic_members.role) filtra o que aparece (lib/roles.ts).
 type NavItem = { href: string; label: string; icon: typeof LayoutGrid; sub?: boolean };
@@ -34,6 +35,7 @@ const GROUPS: NavGroup[] = [
     { href: "/atendimentos", label: "Atendimentos", icon: ClipboardCheck },
     { href: "/protese", label: "Controle de prótese", icon: FlaskConical },
     { href: "/estoque", label: "Estoque", icon: Boxes },
+    ...(TOXIN_TOOLS ? [{ href: "/hof", label: "HOF", icon: Syringe }] : []),
   ] },
   { id: "financeiro", label: "Financeiro", items: [
     { href: "/vendas", label: "Vendas", icon: Handshake },
@@ -57,7 +59,7 @@ const TABS: NavItem[] = [
 const TITLES: [string, string][] = [
   ["/indicadores", "Indicadores"], ["/atendimentos/parados", "Tratamentos parados"], ["/plano", "Plano de tratamento"], ["/orcamentos", "Orçamentos"], ["/vendas", "Vendas"], ["/protese", "Controle de prótese"], ["/estoque", "Estoque"], ["/atendimentos", "Atendimentos"],
   ["/pacientes", "Pacientes"], ["/agenda", "Agenda"], ["/financeiro", "Financeiro"], ["/caixa", "Caixa"], ["/convenios", "Convênios"],
-  ["/tabela", "Tabela de preços"], ["/hof/calculadora", "Calculadora de toxina"], ["/ajustes/toxinas", "Marcas de toxina"], ["/ajustes/conta", "Sua assinatura"], ["/ajustes", "Ajustes"],
+  ["/tabela", "Tabela de preços"], ["/hof/calculadora", "Calculadora de toxina"], ["/hof/preparo", "Preparo do frasco"], ["/hof/mapa", "Mapa de aplicação"], ["/hof/anamnese", "Anamnese HOF"], ["/hof/orientacoes", "Orientações e retorno"], ["/hof/frasco", "Frasco aberto"], ["/hof/geladeira", "Controle da geladeira"], ["/hof/antes-depois", "Antes e depois"], ["/hof/intercorrencias", "Intercorrências"], ["/hof", "HOF"], ["/ajustes/toxinas", "Marcas de toxina"], ["/ajustes/conta", "Sua assinatura"], ["/ajustes", "Ajustes"],
 ];
 
 function isActive(path: string, href: string) {

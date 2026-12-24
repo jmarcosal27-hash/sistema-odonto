@@ -1,13 +1,25 @@
 "use client";
 
-import { use, useState } from "react";
-import { useDb, itemTotal, regionLabel, PAYMENT_METHODS } from "@/lib/store";
+import { use, useEffect, useState } from "react";
+import { api, useDb, itemTotal, regionLabel, PAYMENT_METHODS } from "@/lib/store";
 import { PHASES } from "@/lib/catalog";
 import { dateBR, money, addDays } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { FaceStage } from "@/components/hof-faceogram";
+import type { HofShape, HofFace } from "@/lib/types";
 import { HOF_ENABLED, TOXIN_TOOLS } from "@/lib/flags";
 import { hofRegionLabel, productText, doseSummary } from "@/lib/hof";
+
+/** Faceograma impresso. Se a foto foi excluída, não desenha os pontos sobre outro rosto. */
+function PrintFace({ photoId, face, shapes }: { photoId?: string; face: HofFace; shapes: HofShape[] }) {
+  const [photo, setPhoto] = useState<{ url?: string; failed?: boolean }>({});
+  useEffect(() => {
+    if (photoId) api.patientFiles.url(photoId).then((url) => setPhoto({ url }), () => setPhoto({ failed: true }));
+  }, [photoId]);
+  if (photo.failed) return <p className="text-xs text-ink-muted">Foto do faceograma indisponível.</p>;
+  if (photoId && !photo.url) return <p className="text-xs text-ink-muted">Carregando a foto…</p>;
+  return <FaceStage face={face} photoUrl={photo.url} shapes={shapes} />;
+}
 
 // Documento de orçamento para imprimir / salvar como PDF pelo navegador.
 // Layout próprio. A geração de PDF no servidor fica para o replica-backend.
@@ -78,8 +90,11 @@ export default function PrintBudget({ params }: { params: Promise<{ id: string }
             <h2 className="mb-1 text-sm font-bold uppercase tracking-wide" style={{ color }}>Harmonização orofacial</h2>
             <div className="flex flex-wrap items-start gap-4">
               {showFace && (
-                <div className="w-48 shrink-0">
-                  <FaceStage face={hofItems[0].hofFace ?? "female"} regions={hofItems.flatMap((i) => i.hofRegions ?? [])} shapes={hofItems.flatMap((i) => i.hofMarks ?? [])} />
+                <div className="w-48 shrink-0 space-y-2">
+                  {[...new Set(hofItems.map((i) => i.hofPhotoId))].map((photoId) => {
+                    const group = hofItems.filter((i) => i.hofPhotoId === photoId);
+                    return <PrintFace key={photoId ?? "ilustrado"} photoId={photoId} face={group[0].hofFace ?? "female"} shapes={group.flatMap((i) => i.hofMarks ?? [])} />;
+                  })}
                 </div>
               )}
               <table className="min-w-0 flex-1 basis-60 text-sm">
@@ -87,7 +102,7 @@ export default function PrintBudget({ params }: { params: Promise<{ id: string }
                 <tbody>
                   {hofItems.map((i) => (
                     <tr key={i.id} className="border-b border-border align-top">
-                      <td className="py-1.5 pr-2">{(i.hofRegions ?? []).map(hofRegionLabel).join(", ")}</td>
+                      <td className="py-1.5 pr-2">{(i.hofRegions ?? []).map(hofRegionLabel).join(", ") || "—"}</td>
                       <td className="py-1.5 pr-2">{i.procedureName}{i.dentistName && <span className="block text-xs text-ink-muted">{i.dentistName}</span>}</td>
                       <td className="py-1.5 text-right tabular-nums">{(TOXIN_TOOLS && doseSummary(i.hofMarks)) || productText(i) || "—"}</td>
                     </tr>

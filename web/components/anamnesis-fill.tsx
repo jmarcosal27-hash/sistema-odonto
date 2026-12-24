@@ -44,18 +44,18 @@ const toQuestions = (answers: AnamnesisAnswer[], tpl: AnamnesisTemplate | undefi
 
 const fromQuestions = (qs: AnamnesisQuestion[]): AnamnesisAnswer[] => qs.map((q) => ({ questionId: q.id, text: q.text, kind: q.kind, alert: q.alert || undefined }));
 
-export function FillFormV2({ templates, patientId, patient, target, onClose }: { templates: AnamnesisTemplate[]; patientId: string; patient?: Pick<Patient, "fullName" | "birthDate" | "phone">; target: FormTarget; onClose: () => void }) {
+export function FillFormV2({ templates, initialTemplateId, patientId, patient, target, onClose }: { templates: AnamnesisTemplate[]; initialTemplateId?: string; patientId: string; patient?: Pick<Patient, "fullName" | "birthDate" | "phone">; target: FormTarget; onClose: () => void }) {
   const record = target.kind === "new" ? undefined : target.record;
   const prefix = useId();
   const toast = useToast();
   const formRef = useRef<HTMLFormElement>(null);
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
   const [barH, setBarH] = useState(112);
-  const [templateId, setTemplateId] = useState(record?.templateId ?? templates.find((t) => t.questions.some((q) => q.section))?.id ?? templates[0]?.id ?? "");
+  const [templateId, setTemplateId] = useState(record?.templateId ?? initialTemplateId ?? templates.find((t) => t.questions.some((q) => q.section))?.id ?? templates[0]?.id ?? "");
   const [context, setContext] = useState<AnamnesisContext>("geral");
   const [date, setDate] = useState(target.kind === "draft" ? target.record.filledOn : todayISO());
   const [choice, setChoice] = useState<Record<string, AnamnesisChoice | undefined>>(() => Object.fromEntries((record?.answers ?? []).map((a) => [a.questionId, choiceOf(a)])));
-  const [detail, setDetail] = useState<Record<string, string>>(() => record ? Object.fromEntries(record.answers.map((a) => [a.questionId, a.detail ?? ""])) : prefillOf(templates.find((t) => t.id === (templates.find((x) => x.questions.some((q) => q.section))?.id ?? templates[0]?.id)), patient));
+  const [detail, setDetail] = useState<Record<string, string>>(() => record ? Object.fromEntries(record.answers.map((a) => [a.questionId, a.detail ?? ""])) : prefillOf(templates.find((t) => t.id === (initialTemplateId ?? templates.find((x) => x.questions.some((q) => q.section))?.id ?? templates[0]?.id)), patient));
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"draft" | "complete" | null>(null);

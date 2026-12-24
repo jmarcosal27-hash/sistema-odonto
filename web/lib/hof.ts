@@ -226,9 +226,9 @@ export function cleanMarks(marks: HofShape[] | undefined): HofShape[] {
 export function checkHofItem(i: PlanItem): PlanItem {
   if (!i.hof) return i;
   const regions = [...new Set(i.hofRegions ?? [])];
-  if (!regions.length) throw new Error(`Escolha ao menos uma região do rosto para ${i.procedureName ?? "o item de HOF"}.`);
-  if (regions.some((r) => !HOF_REGION_IDS.includes(r))) throw new Error("Região do rosto inválida.");
   const marks = cleanMarks(i.hofMarks);
+  if (!regions.length && !marks.length) throw new Error(`Marque ao menos um ponto no rosto para ${i.procedureName ?? "o item de HOF"}.`);
+  if (regions.some((r) => !HOF_REGION_IDS.includes(r))) throw new Error("Região do rosto inválida.");
   let amount = i.productAmount, unit = i.productUnit;
   if (markDoses(marks).length) {
     if (unit !== undefined && unit !== "U") throw new Error("Dose por ponto só vale em unidades (U).");

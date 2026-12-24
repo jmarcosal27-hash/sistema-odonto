@@ -67,6 +67,9 @@ assert.throws(() => checkHofItem(item({ hofMarks: [pt("a", 4)], productAmount: 1
 const old = checkHofItem(item({ hofMarks: [pt("a")], productAmount: 1, productUnit: "mL" }));
 assert.equal(old.productAmount, 1); assert.equal(old.productUnit, "mL");
 assert.equal(checkHofItem(item({})).productAmount, undefined);
+// região é opcional quando há marcação
+assert.deepEqual(checkHofItem(item({ hofRegions: [], hofMarks: [pt("a")], hofPhotoId: "f1" })).hofPhotoId, "f1");
+assert.throws(() => checkHofItem(item({ hofRegions: [] })), /ao menos um ponto/);
 console.log("hof.test ok");
 
 // looksLikeToxin: só para aviso

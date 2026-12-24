@@ -4,10 +4,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Eraser, Maximize2, Minimize2, MousePointer2, MoveUpRight, Minus, CircleDot, Undo2, Trash2, TriangleAlert } from "lucide-react";
 import type { HofFace, HofShape } from "@/lib/types";
-import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_REGIONS_BY_FACE, HOF_VIEW, cleanDose, doseProblem, hofFaceSrc, markDoses, pointsWithoutDose, setDose, totalDose } from "@/lib/hof";
+import { HOF_COLORS, HOF_FACES, HOF_REGIONS, HOF_VIEW, cleanDose, doseProblem, hofFaceSrc, markDoses, pointsWithoutDose, setDose, totalDose } from "@/lib/hof";
 import { TOXIN_TOOLS } from "@/lib/flags";
 import { uid } from "@/lib/format";
 import { Segmented, cx, lockBodyScroll } from "./ui";
+import { PhotoButtons } from "./hof-choices";
 
 type Tool = "select" | "point" | "arrow" | "line" | "erase";
 type Pt = [number, number];
@@ -19,7 +20,7 @@ const TOOLS: { id: Tool; label: string; Icon: typeof Eraser }[] = [
 const SHAPE_NAME = { point: "Ponto", arrow: "Seta", line: "Linha" } as const;
 
 // Visual minimalista: traço fino, sem contorno escuro. Cor própria da marcação (padrão ciano).
-const INK = "#00e5ff", AIM = "#ffd400", PLACED = "#ffffff", REGION_OFF = "#2f7dff", REGION_ON = "#1456e0";
+const INK = "#00e5ff", AIM = "#ffd400", PLACED = "#ffffff";
 
 const fmtDose = (d: number) => String(d).replace(".", ",");
 const clampPt = ([x, y]: Pt): Pt => [Math.min(HOF_VIEW.w, Math.max(0, Math.round(x * 10) / 10)), Math.min(HOF_VIEW.h, Math.max(0, Math.round(y * 10) / 10))];
@@ -46,7 +47,7 @@ function ShapeView({ s, color, interactive, picked, label, onActivate }: {
       {s.kind === "point" ? (
         <>
           <circle cx={a[0]} cy={a[1]} r={2.8} fill="none" stroke="#fff" strokeOpacity={0.45} strokeWidth={0.4} />
-          <circle cx={a[0]} cy={a[1]} r={picked ? 2 : 1.6} fill={c} />
+          <circle cx={a[0]} cy={a[1]} r={s.dose !== undefined ? 4 : picked ? 2 : 1.6} fill={c} stroke={s.dose !== undefined ? "#fff" : undefined} strokeWidth={0.8} />
           {picked && ring(a[0], a[1], 4.6)}
           {TOXIN_TOOLS && s.dose !== undefined && (() => {
             const t = `${fmtDose(s.dose)} U`, w = t.length * 7.2 + 6, left = a[0] > HOF_VIEW.w - 60, x0 = left ? a[0] - 5 - w : a[0] + 5; // fonte 11,5 no desenho = cerca de 12 px num celular de 390 px
@@ -81,11 +82,11 @@ function Silhouette() {
   );
 }
 
-/** Imagem do rosto + camada SVG. Sem `interaction`, é só leitura (impressão e miniaturas). */
-export function FaceStage({ face, regions = [], placedRegions = [], shapes = [], placedShapes = [], interaction, className }: {
-  face: HofFace; regions?: string[]; placedRegions?: string[]; shapes?: HofShape[]; placedShapes?: HofShape[]; className?: string;
+/** Foto do paciente (ou rosto ilustrado) + camada SVG. Sem `interaction`, é só leitura (impressão e miniaturas). */
+export function FaceStage({ face, photoUrl, shapes = [], placedShapes = [], interaction, className }: {
+  face: HofFace; photoUrl?: string; shapes?: HofShape[]; placedShapes?: HofShape[]; className?: string;
   interaction?: {
-    mode: "regions" | "draw"; tool: Tool; color: string; onToggleRegion: (id: string) => void; onShapes: (next: HofShape[]) => void;
+    tool: Tool; color: string; onShapes: (next: HofShape[]) => void;
     picked?: string; onPick: (id: string | undefined, created?: boolean) => void;
   };
 }) {
@@ -95,15 +96,14 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
   const [draft, setDraft] = useState<{ kind: "arrow" | "line"; a: Pt; b: Pt } | null>(null);
   const [cursor, setCursor] = useState<Pt>([150, 200]);
   const [focused, setFocused] = useState(false);
-  const [hover, setHover] = useState<string | null>(null);
   const descId = useId();
 
   // onError pode disparar antes da hidratação; confere de novo ao montar.
-  useEffect(() => { setMissing(false); const el = img.current; if (el?.complete && el.naturalWidth === 0) setMissing(true); }, [face]);
+  useEffect(() => { setMissing(false); const el = img.current; if (el?.complete && el.naturalWidth === 0) setMissing(true); }, [face, photoUrl]);
 
-  const draw = interaction?.mode === "draw";
   const tool = interaction?.tool ?? "select";
-  const drawing = draw && (tool === "point" || tool === "arrow" || tool === "line");
+  const drawing = !!interaction && (tool === "point" || tool === "arrow" || tool === "line");
+  const dragging = drawing && tool !== "point"; // só seta e linha travam a rolagem; o ponto entra no toque (click)
   const toView = (e: { clientX: number; clientY: number }): Pt => {
     const r = svg.current!.getBoundingClientRect();
     return clampPt([((e.clientX - r.left) / r.width) * HOF_VIEW.w, ((e.clientY - r.top) / r.height) * HOF_VIEW.h]);
@@ -117,10 +117,10 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
   const finish = (a: Pt, b: Pt, kind: "arrow" | "line") => { if (Math.hypot(a[0] - b[0], a[1] - b[1]) >= 6) add(kind, [a, b]); setDraft(null); };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!drawing) { if (draw) interaction?.onPick(undefined); return; }
+    if (!drawing) { interaction?.onPick(undefined); return; }
+    if (tool === "point") return;
     e.preventDefault();
     const p = toView(e);
-    if (tool === "point") return add("point", [p]);
     svg.current?.setPointerCapture(e.pointerId);
     setDraft({ kind: tool as "arrow" | "line", a: p, b: p });
   };
@@ -149,50 +149,23 @@ export function FaceStage({ face, regions = [], placedRegions = [], shapes = [],
     if (tool === "erase") { interaction?.onShapes(shapes.filter((s) => s.id !== id)); interaction?.onPick(undefined); }
     else interaction?.onPick(interaction?.picked === id ? undefined : id);
   };
-  const pickable = draw && (tool === "select" || tool === "erase");
+  const pickable = !!interaction && (tool === "select" || tool === "erase");
 
   return (
     <div className={cx("relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-[#d8d4cf]", className)}>
       {missing ? <Silhouette /> : (
         // eslint-disable-next-line @next/next/no-img-element -- imagem estática pequena; precisa de onError para cair na silhueta
-        <img ref={img} src={hofFaceSrc(face)} alt="" aria-hidden onError={() => setMissing(true)} className="absolute inset-0 size-full object-cover" />
+        <img ref={img} src={photoUrl ?? hofFaceSrc(face)} alt="" aria-hidden onError={() => setMissing(true)} className="absolute inset-0 size-full object-cover" />
       )}
       <svg
         ref={svg} viewBox={`0 0 ${HOF_VIEW.w} ${HOF_VIEW.h}`} className="absolute inset-0 size-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ff3d00]"
-        style={{ touchAction: drawing ? "none" : "auto", cursor: drawing ? "crosshair" : undefined }}
+        style={{ touchAction: dragging ? "none" : "manipulation", cursor: drawing ? "crosshair" : undefined }}
         role={drawing ? "application" : "group"} tabIndex={drawing ? 0 : undefined}
         aria-label={drawing ? `Área de desenho: ${TOOLS.find((t) => t.id === tool)?.label}` : "Faceograma"} aria-describedby={drawing ? descId : undefined}
+        onClick={drawing && tool === "point" ? (e) => add("point", [toView(e)]) : undefined}
         onPointerDown={interaction ? onPointerDown : undefined} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setDraft(null)}
         onKeyDown={interaction ? onKeyDown : undefined} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setDraft(null); }}
       >
-        <g>
-          {HOF_REGIONS_BY_FACE[face].map((r) => {
-            const on = regions.includes(r.id), placed = placedRegions.includes(r.id), lit = hover === r.id;
-            if (!interaction && !on) return null; // leitura: só as regiões usadas
-            return (
-              <g
-                key={r.id} transform={r.mirror ? `translate(${HOF_VIEW.w} 0) scale(-1 1)` : undefined}
-                {...(interaction ? {
-                  role: "button", tabIndex: 0, "aria-label": r.label, "aria-pressed": on,
-                  onClick: () => interaction.onToggleRegion(r.id),
-                  onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); interaction.onToggleRegion(r.id); } },
-                  onPointerEnter: () => setHover(r.id), onPointerLeave: () => setHover(null), onFocus: () => setHover(r.id), onBlur: () => setHover(null),
-                  style: { pointerEvents: draw ? "none" : "all", cursor: "pointer" },
-                } : { style: { pointerEvents: "none" } })}
-                className="outline-none focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-[#ff3d00]"
-              >
-                {/* traço branco fino por baixo garante contraste em pele clara, escura e fundo cinza */}
-                <path d={r.d} fill="none" stroke="#fff" strokeOpacity={on ? 0.75 : 0.5} strokeWidth={on ? 3 : 2.2} strokeLinecap="round" strokeLinejoin="round" />
-                <path
-                  d={r.d} fillRule="evenodd" strokeLinejoin="round" strokeLinecap="round"
-                  fill={r.line ? "none" : on ? REGION_ON : placed ? INK : "#fff"} fillOpacity={on ? 0.08 : placed ? 0.2 : lit ? 0.12 : 0.02}
-                  stroke={on ? REGION_ON : placed ? INK : REGION_OFF} strokeWidth={on ? 1.4 : lit ? 1.3 : 1} strokeDasharray={on ? undefined : "3 2.5"}
-                />
-                {interaction && <path d={r.d} fill="none" stroke="transparent" strokeWidth={8} strokeLinejoin="round" />}
-              </g>
-            );
-          })}
-        </g>
         {placedShapes.map((s) => <ShapeView key={s.id} s={s} color={PLACED} />)}
         {shapes.map((s, i) => (
           <ShapeView key={s.id} s={s} color={interaction?.color ?? INK} interactive={pickable} picked={interaction?.picked === s.id}
@@ -254,11 +227,11 @@ function DoseSummary({ shapes }: { shapes: HofShape[] }) {
 }
 
 /** Seletor de regiões e desenho, com alternador de rosto e tela cheia (por CSS, funciona também no iPhone). */
-export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, onShapes, placedRegions, placedShapes }: {
+export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, onShapes, placedShapes, photo }: {
   face: HofFace; onFace: (f: HofFace) => void; regions: string[]; onToggleRegion: (id: string) => void;
-  shapes: HofShape[]; onShapes: (s: HofShape[]) => void; placedRegions: string[]; placedShapes: HofShape[];
+  shapes: HofShape[]; onShapes: (s: HofShape[]) => void; placedShapes: HofShape[];
+  photo: { url?: string; hasPatient: boolean; busy: boolean; onFile: (f: File) => void; onRemove: () => void };
 }) {
-  const [mode, setMode] = useState<"regions" | "draw">("regions");
   const [tool, setTool] = useState<Tool>("point");
   const [picked, setPicked] = useState<string>();
   const [fresh, setFresh] = useState<string>(); // ponto recém-criado: seu campo de dose recebe o foco
@@ -294,15 +267,20 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
   const content = (
     <div ref={boxRef} className={cx(full ? "fixed inset-0 z-[60] overflow-y-auto bg-surface-200 p-4" : "space-y-3")} {...(full ? { role: "dialog", "aria-modal": true, "aria-label": "Faceograma em tela cheia" } : {})}>
       <div className={cx("flex flex-wrap items-center gap-2", full && "mb-3")}>
-        <Segmented size="sm" label="Rosto" value={face} onChange={onFace} options={HOF_FACES.map((f) => ({ value: f.id, label: f.label }))} />
-        <Segmented size="sm" label="Modo" value={mode} onChange={setMode} options={[{ value: "regions", label: "Regiões" }, { value: "draw", label: "Desenhar" }]} />
+        {!photo.url && <Segmented size="sm" label="Rosto" value={face} onChange={onFace} options={HOF_FACES.map((f) => ({ value: f.id, label: f.label }))} />}
         <button type="button" onClick={() => setFull(!full)} aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
           className="ml-auto grid size-11 place-items-center rounded-pill border border-border-strong hover:bg-surface-300">
           {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
         </button>
       </div>
 
-      {mode === "draw" && (
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <PhotoButtons disabled={!photo.hasPatient || photo.busy} onFile={photo.onFile} onRemove={photo.url ? photo.onRemove : undefined} />
+        <p role="status" className="basis-full text-center text-xs text-ink-muted">
+          {photo.busy ? "Enviando a foto…" : !photo.hasPatient ? "Escolha o paciente no topo para usar a foto dele." : photo.url ? "A foto também fica guardada na ficha do paciente." : "Fotografe o rosto de frente, centralizado, com autorização do paciente."}
+        </p>
+      </div>
+
         <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Ferramentas de desenho">
           {TOOLS.map(({ id, label, Icon }) => (
             <button key={id} type="button" aria-label={label} aria-pressed={tool === id} title={label} onClick={() => setTool(id)}
@@ -315,9 +293,7 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
           <button type="button" aria-label="Excluir marcação selecionada" disabled={!picked} onClick={() => del(picked)}
             className="grid size-11 place-items-center rounded-md border border-border-strong hover:bg-surface-300 disabled:opacity-40"><Trash2 className="size-4" /></button>
         </div>
-      )}
 
-      {mode === "draw" && (
         <div className="flex items-center gap-1.5" role="group" aria-label="Cor da marcação">
           <span className="text-xs font-semibold text-ink-muted">Cor</span>
           {HOF_COLORS.map((c) => (
@@ -327,22 +303,21 @@ export function HofFaceogram({ face, onFace, regions, onToggleRegion, shapes, on
             </button>
           ))}
         </div>
-      )}
 
       <div className="mx-auto w-full" style={{ maxWidth: full ? "min(100%, calc((100dvh - 14rem) * 0.75))" : "26rem" }}>
-        <FaceStage face={face} regions={regions} placedRegions={placedRegions} shapes={shapes} placedShapes={placedShapes}
-          interaction={{ mode, tool, color, onToggleRegion, onShapes, picked, onPick: (id, created) => { setPicked(id); setFresh(created ? id : undefined); } }} />
+        <FaceStage face={face} photoUrl={photo.url} shapes={shapes} placedShapes={placedShapes}
+          interaction={{ tool, color, onShapes, picked, onPick: (id, created) => { setPicked(id); setFresh(created ? id : undefined); } }} />
       </div>
-      {TOXIN_TOOLS && mode === "draw" && pickedPoint && (
+      {TOXIN_TOOLS && pickedPoint && (
         <DoseEditor key={pickedPoint.id} focusOnMount={fresh === pickedPoint.id} n={shapes.indexOf(pickedPoint) + 1} dose={pickedPoint.dose} onDose={(d) => onShapes(setDose(shapes, pickedPoint.id, d))} />
       )}
       {TOXIN_TOOLS && <DoseSummary shapes={shapes} />}
       <p className="text-center text-xs text-ink-muted">
-        {mode === "regions" ? "Toque nas regiões do rosto ou escolha pela lista." : "Desenhe os pontos de aplicação. Marcações brancas já estão em outros itens."}
+        Toque no rosto para marcar os pontos de aplicação. Marcações brancas já estão em outros itens.
       </p>
 
       <fieldset>
-        <legend className="mb-1.5 text-xs font-semibold text-ink-muted">Regiões do item ({regions.length})</legend>
+        <legend className="mb-1.5 text-xs font-semibold text-ink-muted">Regiões do item, opcional ({regions.length})</legend>
         <div className="flex flex-wrap gap-1.5">
           {HOF_REGIONS.map((r) => {
             const on = regions.includes(r.id);
